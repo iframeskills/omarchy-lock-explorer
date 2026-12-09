@@ -12,4 +12,7 @@ test:
 	bash extras/test-layout-values.sh
 	bash extras/test-bar-icon.sh
 
-.PHONY: test
+mutation:
+	python3 extras/mutation-test.py run
+
+.PHONY: test mutation
