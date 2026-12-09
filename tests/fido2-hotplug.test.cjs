@@ -249,3 +249,173 @@ test('a flapping device cannot keep every probe answer discarded', () => {
   assert.equal(c.fido2FailurePending, false);
   assert.equal(c.fido2ProbeReruns, 0);
 });
+
+function recorded(extra = {}) {
+  const seen = { logs: [], locks: 0, settles: 0 };
+  const c = context({
+    logEvent(message) { seen.logs.push(message) },
+    beginLock() { seen.locks++ },
+    settleAuthMode() { seen.settles++ },
+    ...extra,
+  });
+  c.seen = seen;
+  vm.runInContext('Date.now = function() { return 50000 }', c);
+  return c;
+}
+
+test('a round starts only when every gate is open', () => {
+  const open = { fido2Authenticating: false };
+  const c = recorded(open);
+  c.startFido2();
+  assert.equal(c.rounds, 1);
+  for (const [name, change] of [
+    ['not requested', (d) => { d.lockRequested = false }],
+    ['not secure', (d) => { d.sessionLock.secure = false }],
+    ['password mode', (d) => { d.authMode = 'password' }],
+    ['not configured', (d) => { d.fido2Configured = false }],
+    ['PIN limit', (d) => { d.fido2PinAttempts = 3 }],
+    ['PAM busy', (d) => { d.fido2Pam.active = true }],
+    ['round running', (d) => { d.fido2Authenticating = true }],
+    ['screen dark', (d) => { d.screenBlanked = true }],
+  ]) {
+    const d = recorded(open);
+    change(d);
+    d.startFido2();
+    assert.equal(d.rounds, 0, name);
+  }
+});
+
+test('a round clears what came before it and stamps its start', () => {
+  const c = recorded({ fido2Authenticating: false, fido2RoundStarted: 0, enteredPassword: 'typed',
+    fido2NeedsPin: true, fido2PinSubmitted: true, fido2Cue: 'old' });
+  c.startFido2();
+  assert.deepEqual([c.enteredPassword, c.fido2NeedsPin, c.fido2PinSubmitted, c.fido2Cue],
+    ['', false, false, '']);
+  assert.deepEqual([c.fido2Status, c.fido2Authenticating, c.fido2RoundStarted],
+    ['Waiting for your key…', true, 50000]);
+  const d = recorded({ fido2Authenticating: false });
+  d.fido2Pam.start = () => false;
+  d.startFido2();
+  assert.deepEqual([d.fido2Authenticating, d.fido2Status], [false, 'Could not start the key']);
+});
+
+test('a finished round resets the round state', () => {
+  const c = recorded({ fido2NeedsPin: true, enteredPassword: 'x', fido2RoundStarted: 49000 });
+  c.handleFido2Finished(0);
+  assert.deepEqual([c.fido2Authenticating, c.fido2NeedsPin, c.enteredPassword, c.fido2RoundStarted],
+    [false, false, '', 0]);
+});
+
+test('a round with no touch for the whole wait starts again uncharged', () => {
+  const c = recorded({ fido2RoundStarted: 30000, fido2Status: 'Touch your security key' });
+  c.handleFido2Finished(1);
+  assert.deepEqual([c.retries, c.failedAttempts, c.fido2FailurePending, c.fido2Status], [1, 0, false, '']);
+  assert.deepEqual(c.seen.logs, ['fido2-round again after 20000ms']);
+  const unstamped = recorded({ fido2RoundStarted: 0, fido2NoTouchMs: 1 });
+  unstamped.handleFido2Finished(1);
+  assert.deepEqual([unstamped.retries, unstamped.fido2FailurePending], [0, true]);
+  const pin = recorded({ fido2RoundStarted: 30000, fido2PinSubmitted: true });
+  pin.handleFido2Finished(1);
+  assert.deepEqual([pin.retries, pin.fido2PinAttempts], [0, 1]);
+});
+
+test('a round the blanking cut short is dropped quietly', () => {
+  const c = recorded({ screenBlanked: true, fido2Status: 'Touch your security key' });
+  c.handleFido2Finished(1);
+  assert.deepEqual([c.fido2Status, c.fido2FailurePending, c.failedAttempts, c.wakes], ['', false, 0, 0]);
+  assert.deepEqual(c.seen.logs, ['fido2-round dropped, screen dark']);
+});
+
+test('a key found gone clears the failure message and wakes', () => {
+  const c = recorded({ fido2TokenPresent: false, failureMessage: 'old', fido2FailurePending: true });
+  c.fido2FailureChecked();
+  assert.deepEqual([c.failureMessage, c.wakes, c.fido2FailurePending], ['', 1, false]);
+  assert.deepEqual(c.seen.logs, ['fido2-round ended, key removed']);
+});
+
+test('a counted failure is timed, reported and woken for', () => {
+  const c = recorded({ fido2Status: 'Touch your security key' });
+  c.countFido2Failure();
+  assert.deepEqual([c.failedAttempts, c.failureTimes.length, c.failureTimes[0]], [1, 1, 50000]);
+  assert.deepEqual([c.fido2Status, c.failureMessage, c.wakes], ['', 'Security key failed (1)', 1]);
+});
+
+test('a wrong PIN is not a missed touch', () => {
+  const c = recorded({ fido2PinSubmitted: true });
+  c.countFido2Failure();
+  assert.deepEqual([c.fido2PinAttempts, c.fido2TouchMisses, c.retries, c.fido2PinSubmitted], [1, 0, 0, false]);
+  const password = recorded({ authMode: 'password' });
+  password.countFido2Failure();
+  assert.deepEqual([password.fido2TouchMisses, password.retries], [0, 0]);
+});
+
+test('the last PIN hands over the password with its own message', () => {
+  const c = recorded({ fido2PinSubmitted: true, fido2PinAttempts: 2 });
+  c.countFido2Failure();
+  assert.deepEqual([c.authMode, c.failureMessage, c.wakes], ['password', 'Use your password', 1]);
+  assert.deepEqual(c.seen.logs, ['fido2-exhausted']);
+  const touches = recorded({ fido2TouchMisses: 2 });
+  touches.countFido2Failure();
+  assert.deepEqual(touches.seen.logs, ['fido2-paused after 3 misses']);
+});
+
+test('a probe answer is applied and its request flags are spent', () => {
+  const c = recorded({ fido2Authenticating: false, keyEventProbe: true, keyInsertProbe: true,
+    fido2ProbeQueued: true, fido2ProbeReruns: 2, fido2ProbeRerunLimit: 2 });
+  c.fido2CheckStdout.text = 'no absent';
+  vm.runInContext('(function(){' + probeBody + '})()', c);
+  assert.deepEqual([c.fido2Installed, c.fido2TokenPresent, c.keyEventProbe, c.keyInsertProbe, c.fido2ProbeQueued],
+    [false, false, false, false, false]);
+  probeAnswers(c, true);
+  assert.equal(c.fido2Installed, true);
+});
+
+test('a probe asked for again reruns instead of answering', () => {
+  const c = recorded({ fido2ProbeQueued: true, fido2ProbeReruns: 0, fido2ProbeRerunLimit: 2, fido2TokenPresent: true });
+  let reruns = 0;
+  c.fido2CheckProc = { set running(v) { if (v) reruns++ } };
+  probeAnswers(c, false);
+  assert.deepEqual([c.fido2ProbeQueued, c.fido2ProbeReruns, reruns, c.fido2TokenPresent], [false, 1, 1, true]);
+});
+
+test('a key no longer configured ends a pending failure and the key mode', () => {
+  const c = recorded({ fido2Configured: false, fido2FailurePending: true });
+  probeAnswers(c, true);
+  assert.deepEqual([c.fido2FailurePending, c.authMode], [false, 'password']);
+});
+
+test('only a key event for the key leaving an unlocked session locks it', () => {
+  const unlocked = { lockRequested: false, lockOnKeyRemoval: true, keyEventProbe: true,
+    fido2TokenPresent: true, fido2Authenticating: false };
+  const c = recorded(unlocked);
+  probeAnswers(c, false);
+  assert.equal(c.seen.locks, 1);
+  assert.deepEqual(c.seen.logs, ['lock-on-key-removal']);
+  for (const [name, change, present] of [
+    ['no key event', { keyEventProbe: false }, false],
+    ['already locked', { lockRequested: true }, false],
+    ['option off', { lockOnKeyRemoval: false }, false],
+    ['key was not there', { fido2TokenPresent: false }, false],
+    ['key still there', {}, true],
+    ['no password to come back with', { passwordPamConfigured: false }, false],
+  ]) {
+    const d = recorded({ ...unlocked, ...change });
+    probeAnswers(d, present);
+    assert.equal(d.seen.locks, 0, name);
+  }
+});
+
+test('a key put in while dark wakes the lock and says so', () => {
+  const c = recorded({ fido2Authenticating: false, screenBlanked: true, keyInsertProbe: true, fido2TokenPresent: false });
+  probeAnswers(c, true);
+  assert.ok(c.seen.logs.includes('wake-on-key-insert'));
+});
+
+test('the password mode settles, and the key mode starts a round', () => {
+  const password = recorded({ authMode: 'password', fido2Authenticating: false, fido2TokenPresent: true });
+  probeAnswers(password, true);
+  assert.deepEqual([password.seen.settles, password.rounds], [1, 0]);
+  const key = recorded({ fido2Authenticating: false, fido2TokenPresent: true });
+  probeAnswers(key, true);
+  assert.deepEqual([key.seen.settles, key.rounds], [0, 1]);
+});
