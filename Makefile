@@ -6,5 +6,10 @@ test:
 	fi
 	node --test tests/*.test.cjs
 	python3 tests/qml-syntax-report.test.py
+	python3 tests/safe-paths.test.py
+	bash extras/test-safe-paths.sh
+	bash extras/test-root-theme.sh
+	bash extras/test-layout-values.sh
+	bash extras/test-bar-icon.sh
 
 .PHONY: test

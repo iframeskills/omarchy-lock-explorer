@@ -43,6 +43,8 @@ static() {
   step safe-paths bash extras/test-safe-paths.sh
   step root-theme bash extras/test-root-theme.sh
   step layout-values bash extras/test-layout-values.sh
+  step bar-icon-test bash extras/test-bar-icon.sh
+  step safe-paths-py python3 tests/safe-paths.test.py
 }
 
 bar_icon_drive() {

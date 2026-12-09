@@ -158,5 +158,19 @@ drop_file "$root/removal2" link.txt
   ok "drop_file leaves a symlink and its target alone" ||
   bad "drop_file followed a symlink"
 
+[[ $(safe_dir "$root/made/here" && echo made) == made && -d $root/made/here ]] &&
+  ok "safe_dir makes a fresh directory" || bad "safe_dir makes a fresh directory"
+[[ -z $( ( safe_dir "$root/link/sub"; echo continued ) 2>/dev/null ) && ! -e $root/elsewhere/sub ]] &&
+  ok "safe_dir stops the caller at an unsafe directory" || bad "safe_dir stops the caller at an unsafe directory"
+[[ -z $( ( put_file "$root/link" out.txt <<<PAYLOAD; echo continued ) 2>/dev/null ) ]] &&
+  ok "put_file stops the caller at a refusal" || bad "put_file stops the caller at a refusal"
+[[ $( ( PATH=/nonexistent; put_file "$root/normal/deep" out.txt <<<PAYLOAD ) 2>&1 ) == *"python3 is required"* ]] &&
+  ok "a missing python3 is named" || bad "a missing python3 is named"
+[[ $( ( _safe_paths_py=$root/missing.py; put_file "$root/normal/deep" out.txt <<<PAYLOAD ) 2>&1 ) == *"missing helper: $root/missing.py"* ]] &&
+  ok "a missing helper is named" || bad "a missing helper is named"
+drop_file "$root/link" keep.txt 2>/dev/null && [[ -e $root/elsewhere/keep.txt ]] &&
+  ok "drop_file in a symlinked directory leaves the file and does not fail" ||
+  bad "drop_file in a symlinked directory leaves the file and does not fail"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail_count"
 [[ $fail_count -eq 0 ]]
