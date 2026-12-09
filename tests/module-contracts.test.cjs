@@ -99,6 +99,7 @@ function nestedRoots(edits = []) {
     XDG_STATE_HOME: path.join(home, ".state"), XDG_CACHE_HOME: path.join(home, ".cache"), QT_QPA_PLATFORM: "offscreen" };
   delete env.WAYLAND_DISPLAY;
   delete env.DISPLAY;
+  delete env.QT_QPA_PLATFORMTHEME;
   return new Promise((resolve, reject) => {
     const child = spawn("quickshell", ["-p", path.join(shell, "shell.qml")], { env, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
