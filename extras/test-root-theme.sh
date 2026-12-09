@@ -136,5 +136,66 @@ fresh boot_theme
 ln -s /etc/passwd "$d/link.png"
 refuses "a symlink" "$d" omarchy-boot
 
+fresh boot_theme
+ln -s "$root/pixel.png" "$d/linked.png"
+refuses "a symlink to a real PNG" "$d" omarchy-boot
+fresh boot_theme
+mkfifo "$d/pipe.png"
+if timeout 5 bash -c 'source "$1"; seal_theme "$2" omarchy-boot' _ "$here/../plymouth/root-theme.sh" "$d"; then
+  bad "a FIFO named .png (accepted)"
+else ok "a FIFO named .png"; fi
+fresh boot_theme
+chmod 0555 "$d"
+refuses "a theme whose .plymouth cannot be rewritten" "$d" omarchy-boot 2>/dev/null
+chmod 0755 "$d"
+
+cp "$(type -P true)" "$root/stub"
+addon_stub=$root/stub
+font=$(find /usr/share/fonts -type f -name '*.ttf' -print -quit 2>/dev/null)
+fc-match() { printf '%s' "$fake_font"; }
+fresh boot_theme; seal_theme "$d" omarchy-boot
+mkdir "$root/addon"
+fake_font=$font
+if build_addon "$d" "$root/addon/out.efi"; then ok "build_addon builds an addon"; else bad "build_addon builds an addon"; fi
+objcopy --dump-section .initrd="$root/initrd.cpio" "$root/addon/out.efi" "$root/scratch.efi" 2>/dev/null
+listing=$(cpio -itv --numeric-uid-gid --quiet < "$root/initrd.cpio" 2>/dev/null)
+names=$(cpio -it --quiet < "$root/initrd.cpio" 2>/dev/null)
+grep -qx 'usr/share/plymouth/themes/omarchy-boot/omarchy-boot.plymouth' <<<"$names" &&
+  grep -qx 'usr/share/plymouth/themes/omarchy-boot/bg.png' <<<"$names" &&
+  ok "the addon carries the theme" || bad "the addon carries the theme"
+[[ $(cd "$root" && cpio -i --to-stdout --quiet etc/plymouth/plymouthd.conf < initrd.cpio) == $'[Daemon]\nTheme=omarchy-boot' ]] &&
+  ok "the addon names the theme in plymouthd.conf" || bad "the addon names the theme in plymouthd.conf"
+[[ -n $listing ]] && ! awk '$3 != 0 || $4 != 0' <<<"$listing" | grep -q . &&
+  ok "every addon file is root's" || bad "every addon file is root's"
+if [[ -n $font ]]; then
+  grep -qx 'usr/share/fonts/Plymouth.ttf' <<<"$names" && grep -qx 'usr/share/fonts/Plymouth-monospace.ttf' <<<"$names" &&
+    ok "a system font goes in under both label names" || bad "a system font goes in under both label names"
+fi
+[[ $(ls -A "$root/addon") == out.efi ]] && ok "build_addon leaves nothing behind" || bad "build_addon leaves nothing behind"
+vma=$(objdump -h "$root/addon/out.efi" | awk '$2 == ".initrd" { print $4 }')
+[[ -n $vma ]] && (( 0x$vma % 0x1000 == 0 )) && ok "the initrd section is page aligned" || bad "the initrd section is page aligned"
+
+cp "$root/pixel.png" "$root/evil.ttf"; fake_font=$root/evil.ttf
+build_addon "$d" "$root/addon/out2.efi" >/dev/null 2>&1
+objcopy --dump-section .initrd="$root/initrd2.cpio" "$root/addon/out2.efi" "$root/scratch.efi" 2>/dev/null
+[[ -s $root/initrd2.cpio ]] && ! cpio -it --quiet < "$root/initrd2.cpio" 2>/dev/null | grep -q fonts/Plymouth &&
+  ok "a font outside /usr/share/fonts stays out" || bad "a font outside /usr/share/fonts stays out"
+fake_font=
+
+addon_stub=$root/missing
+build_addon "$d" "$root/addon/none.efi" && bad "a missing stub is refused" || ok "a missing stub is refused"
+[[ $(LC_ALL=C ls -A "$root/addon" | tr "\n" " ") == "out.efi out2.efi " ]] &&
+  ok "a missing stub leaves nothing behind" || bad "a missing stub leaves nothing behind"
+addon_stub=$root/stub
+( cpio() { return 1; }; build_addon "$d" "$root/addon/none.efi" ) 2>/dev/null &&
+  bad "a failed cpio is refused" || ok "a failed cpio is refused"
+rm -rf "$root"/addon/tmp.*
+addon_stub=$root/stub
+build_addon "$d" "$root/nodir/out.efi" 2>/dev/null && bad "an unwritable output is refused" || ok "an unwritable output is refused"
+build_addon "$root/notheme" "$root/addon/none.efi" 2>/dev/null && bad "a missing theme is refused" || ok "a missing theme is refused"
+echo text > "$root/badstub"; addon_stub=$root/badstub
+build_addon "$d" "$root/addon/none.efi" 2>/dev/null && bad "a stub objcopy cannot read is refused" || ok "a stub objcopy cannot read is refused"
+[[ ! -e $root/addon/none.efi ]] && ok "no refused addon is written" || bad "no refused addon is written"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail_count"
 [[ $fail_count -eq 0 ]]

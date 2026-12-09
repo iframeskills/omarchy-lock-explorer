@@ -16,6 +16,7 @@ const cases = [
   ["DisplayPort alone blanks", enabled, id, [{name: "DP-1"}], false],
   ["HDMI with internal display stays lit", enabled, id, hdmi, true],
   ["HDMI alone stays lit", enabled, id, [{name: "HDMI-A-2"}], true],
+  ["a tenth HDMI port stays lit", enabled, id, [{name: "HDMI-A-10"}], true],
   ["placeholder screens do not inhibit blanking", enabled, id, [null, {name: ""}], false],
 ];
 for (const [name, config, plugin, screens, expected] of cases) {

@@ -134,3 +134,27 @@ test("locales map to a language", () => {
   assert.equal(S.fromLocale("C"), "en");
   assert.equal(S.fromLocale("ja_JP.UTF-8"), "en");
 });
+
+test("every language maps from its locale and back", () => {
+  for (const lang of S.LANGUAGES) {
+    assert.equal(S.fromLocale(lang.locale), lang.id);
+    assert.equal(S.localeName(lang.id), lang.locale);
+  }
+  assert.equal(S.localeName("xx"), "en_US");
+});
+
+test("mixed case is translated as written, and nothing gives nothing", () => {
+  assert.equal(S.tr("de", "LoCkEd"), S.TEXT.de.Locked);
+  assert.equal(S.tr("de", "LOCKED"), S.TEXT.de.Locked.toUpperCase());
+  assert.equal(S.tr("de", "locked"), S.TEXT.de.Locked.toLowerCase());
+  assert.equal(S.tr("de", null), "");
+  assert.equal(S.tr("de", undefined), "");
+  assert.equal(S.tr("xx", "Locked"), "Locked");
+});
+
+test("a table entry may start with a digit or be one letter long", () => {
+  const lookup = S.makeLookup({ de: { "2 keys": "2 Schlüssel", "x": "y" } });
+  assert.equal(S.trWith(lookup, "de", "2 keys"), "2 Schlüssel");
+  assert.equal(S.trWith(lookup, "de", "x"), "y");
+  assert.equal(S.trWith(lookup, "de", "x  ·  2 keys"), "y  ·  2 Schlüssel");
+});
