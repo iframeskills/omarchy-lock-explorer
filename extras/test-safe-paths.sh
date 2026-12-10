@@ -132,7 +132,11 @@ mkfifo "$root/bind/feed"
 writer_pid=$!
 exec {feed}>"$root/bind/feed"
 printf 'PAY' >&"$feed"
-sleep 0.3                      # past the descent now, blocked reading stdin
+# The temporary file appears after the descent, before stdin is read.
+deadline=$((SECONDS + 10))
+until compgen -G "$root/bind/target/.out.txt.*" >/dev/null; do
+  (( SECONDS < deadline )) || { bad "the writer never reached its target"; break; }
+done
 mv "$root/bind/target" "$root/bind/moved"
 mkdir -p "$root/bind/target"   # an impostor at the checked path
 printf 'LOAD' >&"$feed"

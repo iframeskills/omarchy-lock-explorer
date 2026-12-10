@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -46,13 +47,14 @@ with tempfile.TemporaryDirectory(prefix="clip-filenames-") as temporary:
         return copied_name
 
     assert generate("normal.mp4") == "normal.mp4"
-    for name in [
+    names = [
         'demo"; property bool injected: (console.log("REVIEW_MARKER"), true); property string tail: ".mp4',
         'line\nbreak.mp4', 'tab\tname.mp4', 'carriage\rreturn.mp4',
         'back\\slash.mp4', "single'quote.mp4", "space name.mp4",
         'café🎬.mp4', '-leading.mp4', '$(harmless).mp4',
-    ]:
-        generate(name)
+    ]
+    with ThreadPoolExecutor(len(names)) as pool:
+        assert len(set(pool.map(generate, names))) == len(names)
     first = generate("collision name.mp4", b"first")
     second = generate("collision?name.mp4", b"second")
     assert first != second

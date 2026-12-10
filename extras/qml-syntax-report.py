@@ -1,25 +1,32 @@
 #!/usr/bin/env python3
-# Reads a qmllint --json report on stdin and fails on the files that cannot be
-# parsed at all. Called by extras/qml-syntax-check.sh; see there for why the
+# Reads one or more qmllint --json reports on stdin and fails on the files that
+# cannot be parsed at all. Called by extras/qml-syntax-check.sh; see there for why the
 # warnings are left alone.
 import json
 import sys
 
 expected = sys.argv[1] if len(sys.argv) > 1 else "?"
 
-raw = sys.stdin.read()
+raw = sys.stdin.read().strip()
+decoder = json.JSONDecoder()
+entries = []
+at = 0
 try:
-    report = json.loads(raw)
+    while True:
+        report, at = decoder.raw_decode(raw, at)
+        # The shape has moved between Qt versions: {"files": [...]} in 6.x, a
+        # bare list in some builds.
+        entries += report.get("files", []) if isinstance(report, dict) else report
+        while raw[at:at + 1].isspace():
+            at += 1
+        if at == len(raw):
+            break
 except json.JSONDecodeError as error:
-    head = raw[:200].replace("\n", " ")
+    head = raw[at:at + 200].replace("\n", " ")
     print(f"FAIL: qmllint report is not JSON ({error})")
     if head:
         print(f"  report started: {head}")
     raise SystemExit(1)
-
-# The shape has moved between Qt versions: {"files": [...]} in 6.x, a bare
-# list in some builds.
-entries = report.get("files", []) if isinstance(report, dict) else report
 
 broken = []
 for entry in entries:
@@ -40,6 +47,10 @@ if broken:
     print("FAIL: QML that will not parse")
     for line in broken:
         print("  " + line)
+    raise SystemExit(1)
+
+if expected != "?" and len(entries) != int(expected):
+    print(f"FAIL: qmllint reported {len(entries)} of {expected} files")
     raise SystemExit(1)
 
 print(f"qml syntax: OK ({len(entries)} of {expected} files reported)")

@@ -86,12 +86,35 @@ It fails when fewer or more than four generators run together, or when a pass wi
 It also covers the file names, the removal of old themes, an edited layout, a generator that fails, and a link in place of a thumbnail.
 None of these had a test.
 
+## 5. `make test` runs the script checks, and they take less time
+
+| Measure | Before | After |
+|---|---|---|
+| `extras/qml-syntax-check.sh`, median of 7 alternating runs | 2655 ms | 651 ms |
+| `extras/security-check.sh`, same method | 1218 ms | 342 ms |
+| `extras/test-safe-paths.sh`, same method | 620 ms | 334 ms |
+| `extras/test-clip-filenames.py`, median of 5 alternating runs | 956 ms | 389 ms |
+| All node tests plus all seven checks in `extras/`, median of 5 alternating runs | 6280 ms | 1830 ms |
+| Checks in `extras/` that `make test` runs | 0 of 7 | 7 of 7 |
+
+The five script tests, the QML parse check and the security check ran only through the verify skill.
+`make test` now runs them together, so it takes about 1 s longer than before and covers the boot scripts, the safe file writer and the clip import.
+Eight `qmllint` processes share the 135 QML files, and eight `shellcheck` processes share the scripts.
+The safe-paths test waits until the writer holds its directory, where it slept for 0.3 s.
+The clip test imports ten unrelated names together.
+The `--bare` flag of `qmllint` is 2.7 times faster, but it misses duplicate bindings, so the check does not use it.
+The QML check now also fails when `qmllint` does not report every file.
+No test was removed.
+
+`tests/extras-scripts.test.cjs` is the ratchet.
+It fails when fewer than eight tools run together, when the QML check reads a file twice, or when a script test calls `sleep`.
+It also covers the failures of both checks, which had no test.
+Each of these failures was seen with a deliberate regression.
+
 ## Open measurements
 
-- The scripts `extras/test-*.sh` and `extras/test-*.py` pass, but `make test` does not run them.
-  They take between 0.04 s and 1.5 s each.
-  `extras/test-safe-paths.sh` contains a `sleep 0.3`.
-- `extras/qml-syntax-check.sh` takes 4.2 s in one process, and `make test` does not run it.
+- `make test` uses about 20 s of processor time, mostly for `qmllint`.
+  The contract test and the QML check both read the 37 module files.
 - `Explorer.qml` builds a complete hidden lock design for `snapshotWindow`, with a cost that the noise hides.
 - The explorer answers in at most 20 ms to a selection, a search letter and a tab change, measured offscreen.
   No test holds that limit yet.
