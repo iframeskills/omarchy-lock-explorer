@@ -785,7 +785,7 @@ Column {
           }
           Rectangle {
             id: edLockRect
-            width: Math.floor((root.settingsColumn.width - Style.space(360) - Style.space(24) - Style.space(14)) / 2)
+            width: Math.floor((bootPage.width - Style.space(360) - Style.space(24) - Style.space(14)) / 2)
             height: Math.round(width * 9 / 16)
             radius: root.cornerRadius
             color: root.shade(0.3)

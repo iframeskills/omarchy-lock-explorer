@@ -8,7 +8,7 @@ import "Designs.js" as Designs
 
 PanelWindow {
   readonly property alias sidePanel: sidePanel
-  readonly property alias designerView: designerView
+  readonly property alias designerView: designerPage.item
   readonly property alias editorView: editorView
   readonly property alias footer: card.footer
   readonly property alias grid: card.grid
@@ -72,7 +72,7 @@ PanelWindow {
         return
       }
       // The settings pages scroll from the keyboard as well as the wheel.
-      if (!root.gridTab && root.mainTab === "settings") {
+      if (!root.gridTab && root.mainTab === "settings" && root.settingsFlick) {
         var page = root.settingsFlick.height * 0.85
         var bottom = Math.max(0, root.settingsFlick.contentHeight - root.settingsFlick.height)
         var y = root.settingsFlick.contentY
@@ -296,30 +296,17 @@ PanelWindow {
 
     MouseArea { anchors.fill: parent; onClicked: {} }
 
-    Designer {
-      id: designerView
+    LazyPage {
+      id: designerPage
+      root: panel.root
+      page: Qt.resolvedUrl("ExplorerDesigner.qml")
+      shown: panel.root.designing
+      expected: panel.root.pagesExpected
       anchors.fill: parent
       anchors.topMargin: designerCard.contentTopInset + root.contentMargin
       anchors.bottomMargin: designerCard.contentBottomInset + root.contentMargin
       anchors.leftMargin: designerCard.contentLeftInset + root.contentMargin
       anchors.rightMargin: designerCard.contentRightInset + root.contentMargin
-      service: root.service
-      design: root.designing ? root.designingDesign : null
-      pluginId: root.pluginId
-      background: root.background
-      foreground: root.foreground
-      accent: root.accent
-      fontFamily: root.fontFamily
-      screenWidth: root.panel.width
-      screenHeight: root.panel.height
-      onCloseRequested: root.closeDesigner()
-      onUseRequested: if (root.designingDesign) root.useDesign(root.designingDesign.id, false)
-      onPickFileRequested: root.pickDesignerImage()
-      onOpenCodeRequested: function(path) {
-        // Straight from the canvas into the code, on the same file.
-        root.designing = false
-        root.openEditor(root.designingDesign)
-      }
     }
   }
 

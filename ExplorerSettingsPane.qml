@@ -7,16 +7,6 @@ Item {
   readonly property alias settingsFlick: settingsFlick
   required property var root
   id: settingsPane
-  visible: !root.gridTab
-  anchors.top: parent.bottom
-  anchors.topMargin: Style.space(6)
-  anchors.left: parent.left
-  anchors.leftMargin: root.sidebarW + Style.space(20)
-  anchors.right: parent.right
-  anchors.rightMargin: root.mainTab === "editor" ? Style.space(40) : root.rightPanelW + Style.space(40)
-  // Sized against the card (footer is not a sibling, so no anchor),
-  // clipped and scrollable so tall content never draws over the nav.
-  height: root.card.height - root.headerHeight - root.footerHeight - Style.space(80)
 
   Flickable {
     id: settingsFlick
@@ -29,7 +19,7 @@ Item {
 
   Column {
     id: settingsColumn
-    width: root.settingsPane.width
+    width: settingsPane.width
     spacing: Style.space(14)
 
     ExplorerSettingsPage { id: settingsPage; root: settingsPane.root }

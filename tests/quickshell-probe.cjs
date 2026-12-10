@@ -30,6 +30,51 @@ function offscreenWindow(file) {
   ];
 }
 
+const themedCommons = {
+  Style: `pragma Singleton
+import QtQml
+QtObject {
+  property int gapsOut: 5
+  property int cornerRadius: 0
+  readonly property QtObject spacing: QtObject { property int panelPadding: 14 }
+  readonly property QtObject font: QtObject {
+    property int baseSize: 14; property int caption: 11; property int bodySmall: 12; property int body: 14; property int subtitle: 16
+    property int title: 18; property int heading: 22; property int display: 32; property int displayLarge: 48
+    property string family: "monospace"; property string menuFamily: "monospace"
+  }
+  function space(px) { return Math.round(px) }
+}
+`,
+  Color: `pragma Singleton
+import QtQuick
+QtObject {
+  property color background: "#202020"; property color foreground: "#eeeeee"; property color accent: "#80c080"
+  property color muted: "#888888"; property color urgent: "#e06060"
+  readonly property QtObject menu: QtObject {
+    property color background: "#202020"; property color text: "#eeeeee"; property color border: "#80c080"; property color scrim: "#80000000"
+  }
+  readonly property QtObject lock: QtObject {
+    property color background: "#202020"; property color text: "#eeeeee"; property color borderActive: "#80c080"; property color borderError: "#e06060"
+    property color placeholder: "#888888"; property color selection: "#446644"; property color textError: "#e06060"
+  }
+}
+`,
+  Border: `pragma Singleton
+import QtQml
+QtObject {
+  function surfaceSpec() { return null }
+  function widths() { return { left: 2, right: 2, top: 2, bottom: 2 } }
+}
+`,
+};
+
+const offscreenExplorer = [
+  ...offscreenWindow("Explorer.qml"),
+  ...offscreenWindow("ExplorerWindow.qml"),
+  ["ExplorerWindow.qml", "  id: panel\n", "  id: panel\n  implicitWidth: 1920\n  implicitHeight: 1080\n"],
+  ["Explorer.qml", "    interval: 40\n", "    interval: 5\n"],
+];
+
 const bareCommons = Object.fromEntries(["Style", "Color", "Settings"].map((name) => [name, "pragma Singleton\nimport QtQml\nQtObject {}\n"]));
 
 function runProbe(probe, edits = [], { commons = bareCommons, tools = {} } = {}) {
@@ -77,4 +122,4 @@ function runProbe(probe, edits = [], { commons = bareCommons, tools = {} } = {})
   });
 }
 
-module.exports = { copyPlugin, offscreenWindow, quickshellSkip, runProbe };
+module.exports = { copyPlugin, offscreenExplorer, offscreenWindow, quickshellSkip, runProbe, themedCommons };

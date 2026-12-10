@@ -5,9 +5,9 @@ import "designs"
 import "Designs.js" as Designs
 
 Item {
-  readonly property alias customDelayInput: settingsPane.customDelayInput
-  readonly property alias settingsColumn: settingsPane.settingsColumn
-  readonly property alias settingsFlick: settingsPane.settingsFlick
+  readonly property var customDelayInput: settingsPane.item ? settingsPane.item.customDelayInput : null
+  readonly property var settingsColumn: settingsPane.item ? settingsPane.item.settingsColumn : null
+  readonly property var settingsFlick: settingsPane.item ? settingsPane.item.settingsFlick : null
   readonly property alias settingsPane: settingsPane
   readonly property alias searchInput: searchInput
   required property var root
@@ -301,5 +301,20 @@ Item {
   }
 
   // The two settings pages live where the grid otherwise is.
-  ExplorerSettingsPane { id: settingsPane; root: header.root }
+  LazyPage {
+    id: settingsPane
+    root: header.root
+    page: Qt.resolvedUrl("ExplorerSettingsPane.qml")
+    shown: !header.root.gridTab
+    expected: header.root.pagesExpected
+    anchors.top: parent.bottom
+    anchors.topMargin: Style.space(6)
+    anchors.left: parent.left
+    anchors.leftMargin: root.sidebarW + Style.space(20)
+    anchors.right: parent.right
+    anchors.rightMargin: root.mainTab === "editor" ? Style.space(40) : root.rightPanelW + Style.space(40)
+    // Sized against the card (footer is not a sibling, so no anchor),
+    // clipped and scrollable so tall content never draws over the nav.
+    height: root.card.height - root.headerHeight - root.footerHeight - Style.space(80)
+  }
 }

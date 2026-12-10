@@ -275,6 +275,7 @@ Item {
   readonly property bool sideView: view === "panel"
   property string requestedView: ""
   property bool everOpened: false
+  property bool pagesExpected: false
   readonly property string openAs: {
     if (service && service.openAs !== undefined) return String(service.openAs)
     var saved = String(localSettings.entry.openAs || "")
@@ -394,7 +395,11 @@ Item {
     if (showingKeys) { showingKeys = false; return }
     if (searchText.length > 0 && gridTab) { searchText = ""; return }
     if (confirmingDelete.length > 0) { confirmingDelete = ""; return }
-    if (designing) { root.designerView.requestClose(); return }
+    if (designing) {
+      if (root.designerView) root.designerView.requestClose()
+      else root.closeDesigner()
+      return
+    }
     if (editing) { closeEditor(); return }
     if (bootEditing.length > 0) { closeBootEditor(); return }
     if (fullPreview) { fullPreview = false; return }
@@ -612,6 +617,7 @@ Item {
     onTriggered: {
       root.reveal(GridView.Center)
       root.keyCatcher.forceActiveFocus()
+      root.pagesExpected = true
     }
   }
 
@@ -673,7 +679,7 @@ Item {
     root.editing = false
     root.fullPreview = false
     // Re-read it: the same design may have been edited as code in between.
-    Qt.callLater(function() { root.designerView.load() })
+    Qt.callLater(function() { if (root.designerView) root.designerView.load() })
     // And hand it the keyboard once the card is really up. Asking on the same
     // tick does not stick — the shortcuts then stay dead until the first click
     // lands inside the designer.
@@ -684,7 +690,7 @@ Item {
     id: designerFocusTimer
     interval: 150
     repeat: false
-    onTriggered: if (root.designing) root.designerView.focusCanvas()
+    onTriggered: if (root.designing && root.designerView) root.designerView.focusCanvas()
   }
 
   function closeDesigner() {
@@ -749,7 +755,7 @@ Item {
       })
     }
     function onImagePicked(path) {
-      root.designerView.fileFieldPicked(path)
+      if (root.designerView) root.designerView.fileFieldPicked(path)
     }
     function onClipDesignAdded(id) {
       root.mainTab = "animation"

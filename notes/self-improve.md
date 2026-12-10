@@ -218,12 +218,41 @@ The pictures in `media/release/` also stay, because pages outside this repo can 
 It fails on one unused import, and it also finds unused `qs.Commons` and `qs.Ui` imports when Omarchy is installed.
 One added import of each kind made it fail.
 
+## 10. The designer and the settings pages load after the explorer opens
+
+| Measure, median of 11 alternating offscreen runs | Before | After |
+|---|---|---|
+| Time from the start of the explorer load until it is ready | 282 ms | 167 ms |
+| Processor time of that load | 280 ms | 170 ms |
+| Memory that the closed explorer holds | 33.8 MB | 22.7 MB |
+| Longest block of the shell during the load | 42 ms | 31 ms |
+| First opening of the explorer, until the second frame, median of 7 runs, two series | 22 and 20 ms | 17 and 17 ms |
+| First opening of the designer, same method | 20 and 13 ms | 18 and 18 ms |
+| First opening of the settings, same method | 12 and 12 ms | 12 and 12 ms |
+
+The shell loads the explorer at each start, also when the user never opens it.
+That load built the complete designer, the settings page and the boot page, and all three were hidden.
+`LazyPage.qml` now builds them in the background 80 ms after the explorer opens for the first time.
+A page that is asked for earlier is built at once.
+If its background build has just started, the page appears as soon as its file is compiled.
+The settings page, its scrolled state, the boot page, the boot editor and the designer had identical pixels before and after.
+No test was removed.
+
+`tests/explorer-pages.test.cjs` is the ratchet.
+It fails when the designer or the settings pages exist before the explorer opens, or when the open explorer does not build them in the background.
+It also covers the main flow of these pages, which had no test.
+Settings that are asked for at once are there, scroll with the keys and take a custom delay.
+A design opens in the designer before, during and after the background build, takes the keyboard and closes with `Escape`.
+An eager build, a build that is always asynchronous and a missing background build each made it fail.
+
 ## Open measurements
 
 - `make test` uses about 20 s of processor time, mostly for `qmllint`.
   The contract test and the QML check both read the 37 module files.
 - `Explorer.qml` builds a complete hidden lock design for `snapshotWindow`, with a cost that the noise hides.
-- The first clip design that loads blocks the explorer once for about 250 ms.
-  The source is probably the start of the video library, but it is not traced.
+- The first clip design that is shown blocks the explorer once for 130 to 250 ms.
+  Blocker: this time is the start of the FFmpeg backend inside Qt.
+  In an empty QML file the first `VideoOutput` took 132, 172 and 222 ms, and each later player took 0 ms.
+  Qt starts the backend on the main thread, and an earlier start wakes the second graphics card of a hybrid laptop, which the comment in `designs/VideoWallpaper.qml` forbids.
 - `ExplorerStrings.js` builds the lookup tables of all 11 languages when the explorer loads, and one is enough.
   A trial that builds only the language in use saved about 4 ms, which is less than 5% of the load.
