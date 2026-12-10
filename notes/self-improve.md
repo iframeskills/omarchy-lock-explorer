@@ -140,10 +140,33 @@ The generators had no test.
 `tests/boot-previews.test.cjs` fails when a built-in clip renders twice.
 Six deliberate regressions each made one of these tests fail.
 
+## 7. A custom boot layout is read once
+
+| Measure, median of 15 alternating runs | Before | After |
+|---|---|---|
+| Thumbnail of a plain custom layout | 158 ms | 99 ms |
+| Complete boot theme of the same layout | 250 ms | 191 ms |
+| Lock design of the same layout | 60 ms | 41 ms |
+| Lock design with its thumbnail | 138 ms | 122 ms |
+| `awk`, `head` and `cut` starts for the thumbnail | 62 | 6 |
+| `awk`, `head` and `cut` starts for the lock design with its thumbnail | 27 | 6 |
+
+`layout_val` read the layout file again with `head` and `awk` for each of about 20 values.
+`layout_load` in `plymouth/common.sh` now reads the file once, and `bash` does the parsing.
+The colour conversions also run in `bash`, and one `awk` calculates all places in the thumbnail.
+The old and new reader gave the same 7200 values for 300 random layouts with damaged text.
+Five layouts gave identical boot themes, lock designs and thumbnails, compared by file content and pixels.
+`darker_hex` had no caller and is deleted.
+No test was removed.
+
+`tests/boot-thumbnails.test.cjs` is the ratchet.
+It fails when a custom layout starts one more text tool for its thumbnail or its lock design.
+It also covers the content of the lock design and the places in the thumbnail, which had no test.
+`extras/test-layout-values.sh` has eight new checks, such as an empty first value, a hostile key name and the 64 KiB limit.
+Three deliberate regressions each made one of these tests fail.
+
 ## Open measurements
 
-- A custom boot layout reads its file again for each of about 20 values, with two processes each time.
-  `layout_val` in `plymouth/common.sh` takes about 52 ms of the 150 ms for a plain custom thumbnail.
 - `make test` uses about 20 s of processor time, mostly for `qmllint`.
   The contract test and the QML check both read the 37 module files.
 - `Explorer.qml` builds a complete hidden lock design for `snapshotWindow`, with a cost that the noise hides.

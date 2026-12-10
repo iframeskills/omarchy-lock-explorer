@@ -21,6 +21,7 @@ mkdir -p "$staging"
 
 # Every key through layout_val (common.sh): the values reach generated
 # Plymouth script, magick arguments and shell arithmetic below.
+layout_load "$conf"
 val() { layout_val "$conf" "$1" "$2"; }
 
 bg_t=$(theme_color background); fg_t=$(theme_color foreground)
@@ -109,22 +110,27 @@ pv=( -size 720x405 "xc:#$bg_t" )
 [[ -f $staging/bg.png ]] && pv=( "$staging/bg.png" -resize '720x405^' -gravity center -extent 720x405 )
 args=( magick "${pv[@]}" -gravity northwest )
 [[ -f $staging/scanline.png ]] && args+=( \( -size 8x3 xc:none -fill 'rgba(0,0,0,0.12)' -draw 'rectangle 0,2 7,2' -write mpr:sc +delete -size 720x405 tile:mpr:sc \) -composite )
+# Sizes and top edges in the 405 px high mirror, all from one awk.
+read -r lh ly ts ty ss sy ew ey < <(awk -v lh="$logo_h" -v ly="$logo_y" -v ts="$title_size" -v ty="$title_y" \
+  -v ss="$subtitle_size" -v sy="$subtitle_y" -v ew="$entry_w" -v ey="$entry_y" '
+  function text_size(size, least) { return int(size * 0.6 < least ? least : size * 0.6) }
+  function top(percent, height) { return int(405 * percent / 100 - height / 2) }
+  BEGIN {
+    lh = int(lh * 0.375); ts = text_size(ts, 8); ss = text_size(ss, 7)
+    print lh, top(ly, lh), ts, top(ty, ts), ss, top(sy, ss), int(ew * 0.5), top(ey, 24)
+  }')
 if [[ -f $staging/logo.png ]]; then
-  lh=$(awk -v h="$logo_h" 'BEGIN{printf "%d", h * 0.375}')
-  args+=( \( "$staging/logo.png" -resize x$lh \) -gravity north -geometry +0+$(awk -v y="$logo_y" -v h="$lh" 'BEGIN{printf "%d", 405*y/100 - h/2}') -composite )
+  args+=( \( "$staging/logo.png" -resize "x$lh" \) -gravity north -geometry "+0+$ly" -composite )
 fi
 font_file=$(fc-match -f '%{file}' "$family")
 if [[ -n $title ]]; then
-  ts=$(awk -v s="$title_size" 'BEGIN{printf "%d", s*0.6 < 8 ? 8 : s*0.6}')
-  args+=( -font "$font_file" -pointsize "$ts" -fill "#$title_c" -gravity north -annotate +0+$(awk -v y="$title_y" -v s="$ts" 'BEGIN{printf "%d", 405*y/100 - s/2}') "$title" )
+  args+=( -font "$font_file" -pointsize "$ts" -fill "#$title_c" -gravity north -annotate "+0+$ty" "$title" )
 fi
 if [[ -n $subtitle ]]; then
-  ss=$(awk -v s="$subtitle_size" 'BEGIN{printf "%d", s*0.6 < 7 ? 7 : s*0.6}')
-  args+=( -font "$font_file" -pointsize "$ss" -fill "#$subtitle_c" -gravity north -annotate +0+$(awk -v y="$subtitle_y" -v s="$ss" 'BEGIN{printf "%d", 405*y/100 - s/2}') "$subtitle" )
+  args+=( -font "$font_file" -pointsize "$ss" -fill "#$subtitle_c" -gravity north -annotate "+0+$sy" "$subtitle" )
 fi
 if [[ -f $staging/entry.png ]]; then
-  ew=$(awk -v w="$entry_w" 'BEGIN{printf "%d", w*0.5}')
-  args+=( \( "$staging/entry.png" -resize "${ew}x" \) -gravity north -geometry +0+$(awk -v y="$entry_y" 'BEGIN{printf "%d", 405*y/100 - 12}') -composite )
+  args+=( \( "$staging/entry.png" -resize "${ew}x" \) -gravity north -geometry "+0+$ey" -composite )
 fi
 [[ -n $hint ]] && args+=( -font "$font_file" -pointsize 8 -fill "#$dim_t" -gravity southeast -annotate +24+20 "$hint" )
 args+=( "${png_out[@]}" "$staging/preview.png" )

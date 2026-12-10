@@ -20,6 +20,7 @@ preview_out="${3:-}"
 
 # Every key through layout_val (common.sh): the values are written into the
 # QML below, which the shell then loads as a lock design.
+layout_load "$conf"
 val() { layout_val "$conf" "$1" "$2"; }
 
 background=$(val background theme)

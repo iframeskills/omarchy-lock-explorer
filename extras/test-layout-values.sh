@@ -65,6 +65,26 @@ got=$(timeout 5 bash -c 'source "$1"; layout_val "$2" title def' _ "$here/../ply
 ln -s "$conf" "$root/link.conf"
 [[ $(layout_val "$root/link.conf" title def) == def ]] && ok "a symlinked layout is not read" || bad "a symlinked layout is not read"
 
+printf 'title =\ntitle = b\n' > "$conf"
+[[ $(layout_val "$conf" title def) == def ]] && ok "an empty first match wins" || bad "an empty first match wins"
+printf '# title = a\r\n\t title \t= b=c \r\n' > "$conf"
+[[ $(layout_val "$conf" title def) == 'b=c' ]] && ok "comments, CRLF and blanks are cut" || bad "comments, CRLF and blanks are cut"
+printf 'a[$(touch %s/pwned)] = x\n@ = y\ntitle = b' "$root" > "$conf"
+[[ $(layout_val "$conf" title def) == b && ! -e $root/pwned ]] && ok "a hostile key name runs nothing" || bad "a hostile key name runs nothing"
+{ printf '#%065535d\n' 0; printf 'title = b\n'; } > "$conf"
+[[ $(layout_val "$conf" title def) == def ]] && ok "nothing is read past 64 KiB" || bad "nothing is read past 64 KiB"
+
+# --- a layout loaded once serves every key, and no other file ---------------
+printf 'title = a\n' > "$conf"; printf 'subtitle = b\n' > "$root/other.conf"
+layout_load "$conf"; rm "$conf"
+[[ $(layout_val "$conf" title def) == a ]] && ok "a loaded layout is not read again" || bad "a loaded layout is not read again"
+[[ $(layout_val "$root/other.conf" title def) == def ]] && ok "another layout does not see its values" || bad "another layout does not see its values"
+printf 'title = a\n' > "$conf"
+
+# --- colours ----------------------------------------------------------------
+[[ $(hex_floats aabbcc) == '0.667, 0.733, 0.800' && $(hex_floats ff0001) == '1.000, 0.000, 0.004' ]] && ok "a colour as floats" || bad "a colour as floats"
+[[ $(hex_ints aaBBcc) == 170,187,204 && $(hex_ints '') == 0,0,0 ]] && ok "a colour as integers" || bad "a colour as integers"
+
 # --- layout_text after $USER/$HOST expansion --------------------------------
 [[ $(layout_text 'Hello niklas') == 'Hello niklas' ]] && ok "expanded text passes" || bad "expanded text passes"
 [[ -z $(layout_text 'evil"name') ]] && ok "an expanded quote empties it" || bad "an expanded quote empties it"
