@@ -35,12 +35,6 @@ Item {
   implicitHeight: column.implicitHeight
   height: implicitHeight
 
-  function optionName(id) {
-    for (var i = 0; i < options.length; i++)
-      if (String(options[i].id) === String(id)) return options[i].name
-    return String(id)
-  }
-
   Column {
     id: column
     width: field.width

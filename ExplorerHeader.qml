@@ -1,15 +1,8 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
-import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui
 import "designs"
 import "Designs.js" as Designs
-import "Designer.js" as Layout
-import "Bridge.js" as Bridge
-import "ExplorerStrings.js" as UiText
 
 Item {
   readonly property alias customDelayInput: settingsPane.customDelayInput

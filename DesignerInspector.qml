@@ -1,11 +1,8 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import "designs"
 import "Designer.js" as D
-import "ExplorerStrings.js" as UiText
 
 // The visual designer: a palette of pieces on the left, the lock screen at
 // its real size in the middle, and the settings for whatever is selected on

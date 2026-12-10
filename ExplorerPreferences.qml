@@ -1,14 +1,4 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
-import Quickshell.Wayland
-import qs.Commons
-import qs.Commons as Commons
-import qs.Ui
-import "designs"
-import "Designs.js" as Designs
-import "Designer.js" as Layout
-import "Bridge.js" as Bridge
 import "ExplorerStrings.js" as UiText
 
 Item {
@@ -120,11 +110,6 @@ Item {
   property bool customDelayEditing: false
   property string customDelayText: ""
   readonly property bool blankDelayIsCustom: !root.keepDisplayOn && root.blankPresets.indexOf(root.blankDelay) === -1
-  readonly property string unlockLabel: {
-    for (var i = 0; i < root.unlockOptions.length; i++)
-      if (root.unlockOptions[i].id === root.unlockAnimation) return root.tr(root.unlockOptions[i].name)
-    return root.tr("Off")
-  }
 
   readonly property bool clipWallpaper: root.service && root.service.clipWallpaper !== undefined ? root.service.clipWallpaper : false
 

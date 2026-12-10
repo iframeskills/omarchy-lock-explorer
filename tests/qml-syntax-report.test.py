@@ -19,6 +19,9 @@ class QmlReportTests(unittest.TestCase):
                 self.assertEqual(self.check_report(category), 1)
         self.assertEqual(self.check_report("other", "critical"), 1)
 
+    def test_unused_import_fails(self):
+        self.assertEqual(self.check_report("unused-imports", "info"), 1)
+
     def test_unavailable_import_warning_is_allowed(self):
         self.assertEqual(self.check_report("import"), 0)
 

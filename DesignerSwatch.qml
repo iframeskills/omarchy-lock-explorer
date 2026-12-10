@@ -1,5 +1,4 @@
 import QtQuick
-import qs.Commons
 import qs.Commons as Commons
 
 // The theme color behind a role name, for the inspector's color swatches.

@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Effects
 import qs.Commons
-import qs.Commons as Commons
 
 // Cobweb: a dewy web spun across the top left corner of a moonlit night, and
 // a spider that lets itself down on a thread as the password goes in, one

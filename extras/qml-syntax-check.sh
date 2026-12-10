@@ -1,8 +1,8 @@
 #!/bin/bash
 # Parse every .qml file with qmllint and fail on the ones that cannot be read
-# at all. Run by make test.
+# at all, and on imports that nothing in the file uses. Run by make test.
 #
-# Only syntax is checked, not the warnings qmllint is better known for. The
+# The other warnings qmllint is better known for are left alone. The
 # designs import Quickshell and the shell's own qs.Commons, neither of which
 # is on qmllint's import path, so every file would otherwise arrive buried under
 # unresolved imports and unqualified lookups. A file that will not parse is a
@@ -36,11 +36,16 @@ fi
 # too, so the reports decide, not the exit code.
 reports=$(mktemp -d) || exit 1
 trap 'rm -rf "$reports"' EXIT
+
+# With the installed shell as `qs`, qmllint can also tell when qs.Commons and
+# qs.Ui are not used. Without it, only the other imports are judged.
+mkdir "$reports/imports"
+[[ -d /usr/share/omarchy/shell ]] && ln -s /usr/share/omarchy/shell "$reports/imports/qs"
 shards=8
 for (( shard = 0; shard < shards && shard < ${#files[@]}; shard++ )); do
   part=()
   for (( at = shard; at < ${#files[@]}; at += shards )); do part+=("${files[at]}"); done
-  "$qmllint" --json - "${part[@]}" >"$reports/$shard.json" 2>/dev/null &
+  "$qmllint" --json - -I "$reports/imports" "${part[@]}" >"$reports/$shard.json" 2>/dev/null &
 done
 wait
 

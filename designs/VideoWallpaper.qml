@@ -1,6 +1,5 @@
 import QtQuick
 import QtMultimedia
-import qs.Commons
 
 // The same job as Wallpaper, with a looping video on top of it. The picture
 // stays underneath: it is what shows before the first frame is decoded and what

@@ -32,7 +32,8 @@ nothing; install `qt6-declarative` first. Also needed: `node`, `python3`, `jq`, 
 ## Drive
 
 - QML parse: `extras/qml-syntax-check.sh` parses all `.qml` files with `qmllint`. A file
-  that does not parse cannot load in the shell. Warnings for `qs.Commons` and Quickshell
+  that does not parse cannot load in the shell. An import that the file does not use also
+  fails; `qs.Commons` and `qs.Ui` are judged only with Omarchy installed. Warnings for `qs.Commons` and Quickshell
   imports are expected and filtered.
 - Logic: `node --test tests/*.test.cjs` runs the JS tests of `Bridge.js`, `Designs.js` and
   more.

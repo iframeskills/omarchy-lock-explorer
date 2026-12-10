@@ -1,15 +1,6 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
-import Quickshell.Wayland
-import qs.Commons
-import qs.Commons as Commons
-import qs.Ui
-import "designs"
 import "Designs.js" as Designs
-import "Designer.js" as Layout
-import "Bridge.js" as Bridge
-import "ExplorerStrings.js" as UiText
 
 Item {
   required property var root
@@ -34,13 +25,6 @@ Item {
     if (d.bootKind === "reactive") return root.tr("reacts to typing")
     if (d.bootKind === "animated") return root.tr("animated")
     return root.tr("theme styling")
-  }
-  readonly property var bootTwins: {
-    var twins = Designs.bootCapable()
-    var rows = []
-    for (var i = 0; i < twins.length; i++)
-      rows.push({ id: twins[i].id, name: twins[i].name, hint: twins[i].description, kind: root.bootKindLabel(twins[i]) })
-    return rows
   }
   readonly property string bootApplied: root.service ? root.service.bootApplied : ""
   readonly property string bootAppliedTheme: root.service ? root.service.bootAppliedTheme : ""
@@ -92,7 +76,6 @@ Item {
   }
 
   property string bootEditing: ""
-  property string bootEditorText: ""
 
   function openBootEditor(name) {
     root.mainTab = "editor"
@@ -281,17 +264,6 @@ Item {
 
   readonly property string bootSetting: root.service ? root.service.bootSetting : "stock"
   readonly property bool bootApplying: root.service ? root.service.bootApplying : false
-  readonly property string bootLabel: {
-    if (root.bootApplying) return "applying..."
-    if (root.bootSetting === "stock") return "Untouched"
-    if (root.bootSetting === "theme") return "Theme colors"
-    if (root.bootSetting === "follow") {
-      var d = Designs.byId(root.activeDesignId, root.userDesigns)
-      return d && d.boot === true ? "Match lock (" + d.name + ")" : "Match lock (no twin)"
-    }
-    var picked = Designs.byId(root.bootSetting, root.userDesigns)
-    return picked ? picked.name : root.bootSetting
-  }
   readonly property bool bootResync: root.service && root.service.bootResync !== undefined ? root.service.bootResync : true
 
   function setBoot(id) {

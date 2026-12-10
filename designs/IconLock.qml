@@ -1,7 +1,6 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
-import "Ttfx.js" as Ttfx
 
 // Shared layout for the logo designs: the square Omarchy logo animated by
 // ttfx, a small clock and date under it, and the field. Each design picks the

@@ -1,6 +1,5 @@
 import QtQuick
 import QtMultimedia
-import qs.Commons
 
 // The first frame of a clip, standing still behind the sign-in. When the
 // password checks out the service raises unlockPlayback instead of dropping

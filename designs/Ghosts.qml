@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Effects
 import qs.Commons
-import qs.Commons as Commons
 
 // Ghosts: the wallpaper gone cold and dim, and a handful of sheet ghosts
 // drifting over it with their eyes on the password field. Every key makes

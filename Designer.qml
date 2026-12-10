@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -659,9 +658,6 @@ Item {
   }
 
   function focusCanvas() { keys.forceActiveFocus() }
-
-  // Where a piece ended up on screen, in the screen's own coordinates.
-  function stageRect(index) { return stage.rectOf(index) }
 
   function fileFieldPicked(picked) {
     if (pendingFileKey.length === 0 || String(picked || "").length === 0) return

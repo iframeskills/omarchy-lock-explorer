@@ -1,9 +1,7 @@
 import QtQuick
-import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
-import "Designs.js" as Designs
 import "designs"
 
 // The side panel: the selected design drawn live on top, then search and the

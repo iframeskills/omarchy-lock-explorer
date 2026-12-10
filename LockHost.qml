@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Io
 import "designs"
 import "Designs.js" as Designs
 

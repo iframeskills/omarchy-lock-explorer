@@ -193,6 +193,31 @@ It also fails when a jump builds a lock design inside the key press.
 The old grid and a 100 ms delay in the search each made it fail.
 The same file covers the main user flow, which had no test: find a design by search, use it with Enter, and see an error when the shell refuses it.
 
+## 9. Imports and members that nothing uses are gone
+
+| Measure | Before | After |
+|---|---|---|
+| Imports that their file does not use, in all 135 QML files | 256 | 0 |
+| Lines in all QML files | 27356 | 27063 |
+| Load of `Service.qml`, median of 21 alternating runs, two series | 67 and 41 ms | 66 and 40 ms |
+| Load of `Explorer.qml`, same method | 182 and 159 ms | 179 and 140 ms |
+| `extras/qml-syntax-check.sh`, median of 5 alternating runs | 1107 ms | 1131 ms |
+
+The split of the large QML files copied the full import list into each new file.
+This change makes the code smaller, and it is not a speed gain, because the load times differ by less than the noise.
+Seven members that nothing read are also deleted: `bootTwins`, `bootEditorText`, `bootLabel`, `unlockLabel`, `stageRect`, `optionName` and `isDesignerFile`.
+`qmllint` gave no new warning for any file after the change.
+No test was removed.
+
+`clearPassword`, `focusInput` and `lockMedia` in `designs/` have no caller in this repo, but they stay.
+The user's own design files can call them, so they are a public interface.
+The functions in `ServiceIpc.qml` stay for the same reason, because they are shell commands.
+The pictures in `media/release/` also stay, because pages outside this repo can link to them.
+
+`extras/qml-syntax-check.sh` is the ratchet, and `make test` runs it.
+It fails on one unused import, and it also finds unused `qs.Commons` and `qs.Ui` imports when Omarchy is installed.
+One added import of each kind made it fail.
+
 ## Open measurements
 
 - `make test` uses about 20 s of processor time, mostly for `qmllint`.
@@ -200,4 +225,5 @@ The same file covers the main user flow, which had no test: find a design by sea
 - `Explorer.qml` builds a complete hidden lock design for `snapshotWindow`, with a cost that the noise hides.
 - The first clip design that loads blocks the explorer once for about 250 ms.
   The source is probably the start of the video library, but it is not traced.
-- Dead code is not searched yet.
+- `ExplorerStrings.js` builds the lookup tables of all 11 languages when the explorer loads, and one is enough.
+  A trial that builds only the language in use saved about 4 ms, which is less than 5% of the load.

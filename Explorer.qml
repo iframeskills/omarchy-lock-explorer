@@ -4,12 +4,9 @@ import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui
-import "designs"
 import "Designs.js" as Designs
 import "Designer.js" as Layout
 import "Bridge.js" as Bridge
-import "ExplorerStrings.js" as UiText
 
 Item {
   readonly property alias bootFormSaveTimer: bootFormSaveTimer
@@ -64,10 +61,8 @@ Item {
   property alias customDelayEditing: preferences.customDelayEditing
   property alias customDelayText: preferences.customDelayText
   readonly property alias blankDelayIsCustom: preferences.blankDelayIsCustom
-  readonly property alias unlockLabel: preferences.unlockLabel
   readonly property alias followHint: bootController.followHint
   readonly property alias bootOptionNames: bootController.bootOptionNames
-  readonly property alias bootTwins: bootController.bootTwins
   readonly property alias bootApplied: bootController.bootApplied
   readonly property alias bootAppliedTheme: bootController.bootAppliedTheme
   readonly property alias bootNowName: bootController.bootNowName
@@ -79,7 +74,6 @@ Item {
   readonly property alias bootPreviewsVersion: bootController.bootPreviewsVersion
   readonly property alias bootCurrentTheme: bootController.bootCurrentTheme
   property alias bootEditing: bootController.bootEditing
-  property alias bootEditorText: bootController.bootEditorText
   property alias bootFormMap: bootController.bootFormMap
   property alias bootFormRev: bootController.bootFormRev
   property alias bootEditBusy: bootController.bootEditBusy
@@ -96,7 +90,6 @@ Item {
   readonly property alias snapshotPixelHeight: bootController.snapshotPixelHeight
   readonly property alias bootSetting: bootController.bootSetting
   readonly property alias bootApplying: bootController.bootApplying
-  readonly property alias bootLabel: bootController.bootLabel
   readonly property alias bootResync: bootController.bootResync
   readonly property alias clipWallpaper: preferences.clipWallpaper
   readonly property alias clipSpeed: preferences.clipSpeed

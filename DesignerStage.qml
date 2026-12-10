@@ -1,6 +1,5 @@
 import QtQuick
 import "designs"
-import "Designer.js" as D
 
 // The designer's canvas, and the preview behind every component thumbnail:
 // a real DesignBase with the layout's nodes inside it, at the screen's own

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Reads one or more qmllint --json reports on stdin and fails on the files that
-# cannot be parsed at all. Called by extras/qml-syntax-check.sh; see there for why the
-# warnings are left alone.
+# cannot be parsed at all, or that import something they do not use. Called by
+# extras/qml-syntax-check.sh; see there for why the other warnings are left alone.
 import json
 import sys
 
@@ -29,24 +29,30 @@ except json.JSONDecodeError as error:
     raise SystemExit(1)
 
 broken = []
+unused = []
 for entry in entries:
     name = entry.get("filename", "?")
     for warning in entry.get("warnings", []):
         severity = str(warning.get("type", warning.get("severity", ""))).lower()
         category = str(warning.get("id", "")).lower()
+        place = f"{name}:{warning.get('line', 0)}:{warning.get('column', 0)}: {warning.get('message', '')}"
+        if category == "unused-imports":
+            unused.append(place)
+            continue
         # A file that will not parse is reported as an ordinary warning in the
         # `syntax` category, not as a critical, so both have to be caught: the
         # Duplicate names and bindings can also prevent QML object creation
         # even when qmllint reports them as warnings.
         if category not in ("syntax", "duplicated-name", "duplicate-property-binding") and severity not in ("critical", "error"):
             continue
-        message = str(warning.get("message", ""))
-        broken.append(f"{name}:{warning.get('line', 0)}:{warning.get('column', 0)}: {message}")
+        broken.append(place)
 
-if broken:
-    print("FAIL: QML that will not parse")
-    for line in broken:
-        print("  " + line)
+for title, lines in (("QML that will not parse", broken), ("imports that nothing uses", unused)):
+    if lines:
+        print(f"FAIL: {title}")
+        for line in lines:
+            print("  " + line)
+if broken or unused:
     raise SystemExit(1)
 
 if expected != "?" and len(entries) != int(expected):

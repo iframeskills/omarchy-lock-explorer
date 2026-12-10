@@ -634,8 +634,6 @@ function parse(text) {
   return null
 }
 
-function isDesignerFile(text) { return parse(text) !== null }
-
 // ------------------------------------------------------------- code writing
 
 function anchorLines(node, indent) {
