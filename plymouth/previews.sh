@@ -47,15 +47,21 @@ render_stock() {
   rm -rf "$staging"
 }
 
-# render <preview file name> <generator> [argument...]: the generator gets a
-# staging directory before its other arguments.
+# render <preview file names> <generator> [argument...]: the generator gets a
+# staging directory before its other arguments. One picture can have more than
+# one name, with a / between them; a name that cannot be written leaves the
+# others alone.
 render() {
-  local name="$1" generator="$2" staging; shift 2
+  local cards name generator="$2" staging status=0
+  IFS=/ read -ra cards <<< "$1"; shift 2
   staging=$(mktemp -d)
   if PREVIEW_ONLY=1 bash "$generator" "$staging" "$@" >/dev/null 2>&1 && [[ -f $staging/preview.png ]]; then
-    put_file "$outdir" "$name" < "$staging/preview.png"
+    for name in "${cards[@]}"; do
+      (put_file "$outdir" "$name" < "$staging/preview.png") || status=1
+    done
   fi
   rm -rf "$staging"
+  return "$status"
 }
 
 render_lock_twin() {
@@ -66,10 +72,18 @@ if [[ ! -f $outdir/stock-$theme.png && -f $stock/logo.png ]]; then
   background render_stock
 fi
 
+# A built-in clip design and the same clip in the user's folder look the same,
+# so one render serves both cards. The generator ends with the clip it plays.
+declare -A rendering=()
 for gen in "$here"/*/generate.sh; do
   id=${gen%/generate.sh}; id=${id##*/}
   [[ $id == custom || -f $outdir/$id-$theme.png ]] && continue
-  background render "$id-$theme.png" "$gen"
+  names="$id-$theme.png"
+  if [[ $(<"$gen") =~ /cliptwin\.sh\".*\ ([A-Za-z0-9._-]+)$ ]]; then
+    card="video-${BASH_REMATCH[1]}-$theme.png"
+    if [[ ! -f $outdir/$card ]]; then names+="/$card"; rendering[$card]=1; fi
+  fi
+  background render "$names" "$gen"
 done
 
 # The user's own clips and boot layouts. Preview filenames swap ':' for '-'
@@ -77,8 +91,9 @@ done
 for clip in "$HOME"/.config/omarchy/lock-videos/*.mp4 "$HOME"/.config/omarchy/lock-videos/*.webm \
             "$HOME"/.config/omarchy/lock-videos/*.mkv "$HOME"/.config/omarchy/lock-videos/*.mov; do
   name=${clip##*/}
-  [[ -f $clip && ! -f $outdir/video-$name-$theme.png ]] || continue
-  background render "video-$name-$theme.png" "$here/cliptwin.sh" "video:$name" "$name"
+  card="video-$name-$theme.png"
+  [[ -f $clip && ! -f $outdir/$card && -z ${rendering[$card]:-} ]] || continue
+  background render "$card" "$here/cliptwin.sh" "video:$name" "$name"
 done
 
 for conf in "$HOME"/.config/omarchy/boot-designs/*.conf; do

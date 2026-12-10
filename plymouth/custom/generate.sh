@@ -7,6 +7,7 @@
 #
 # Usage: generate.sh <staging-dir> <layout.conf> [id]
 set -euo pipefail
+# shellcheck source=plymouth/common.sh
 source "$(dirname "$(realpath "$0")")/../common.sh"
 
 staging="${1:?usage: generate.sh <staging-dir> <layout.conf> [id]}"
@@ -78,7 +79,7 @@ case "$background" in
     # its own signature says it is, and skipped when that is not an image.
     if [[ -e $link ]] && src=$(image_in "$(readlink -f "$link")"); then
       magick "$src" -resize 1920x1080^ -gravity center -extent 1920x1080 \
-        -blur 0x12 -fill black -colorize 40 "$staging/bg.png"
+        -blur 0x12 -fill black -colorize 40 "${png_out[@]}" "$staging/bg.png"
     fi ;;
   '#'*) magick -size 64x64 "xc:$background" "$staging/bg.png" ;;
   # A design snapshot arrives already rendered at the display's geometry.
@@ -86,26 +87,53 @@ case "$background" in
   # Split puts its input box near the right edge -- so a file background keeps
   # its aspect ratio and the script fits it to the framebuffer instead. '>'
   # only ever shrinks, so only an oversized image is touched.
-  *) if src=$(image_in "$background"); then magick "$src" -resize "${canvas_max}>" "$staging/bg.png"; fi ;;
+  *) if src=$(image_in "$background"); then magick "$src" -resize "${canvas_max}>" "${png_out[@]}" "$staging/bg.png"; fi ;;
 esac
-
-if [[ -n $background_plain ]] && src=$(image_in "$background_plain"); then
-  magick "$src" -resize "${canvas_max}>" "$staging/bg-plain.png"
-fi
 
 [[ $scanlines == on ]] && magick -size 8x3 xc:none -fill 'rgba(0,0,0,0.12)' -draw 'rectangle 0,2 7,2' "$staging/scanline.png"
 
 case "$logo" in
   none) : ;;
-  theme) if src=$(image_in "$HOME/.local/state/omarchy/current/theme/unlock.png"); then magick "${src}[0]" "png:$staging/logo.png"; fi ;;
+  theme) if src=$(image_in "$HOME/.local/state/omarchy/current/theme/unlock.png"); then magick "${src}[0]" "${png_out[@]}" "png:$staging/logo.png"; fi ;;
   # Re-encoded, never copied: root takes only real PNG files in a theme.
-  *) if src=$(image_in "$logo"); then magick "${src}[0]" "png:$staging/logo.png"; fi ;;
+  *) if src=$(image_in "$logo"); then magick "${src}[0]" "${png_out[@]}" "png:$staging/logo.png"; fi ;;
 esac
 
 case "$entry" in
   pill) magick -size "${entry_w}x50" xc:none -draw "fill rgba($bg_i,0.55) stroke rgba($accent_i,0.5) stroke-width 1 roundrectangle 1,1 $((entry_w - 2)),48 25,25" "$staging/entry.png" ;;
   line) magick -size "${entry_w}x50" xc:none -draw "fill rgba($accent_i,0.8) rectangle 0,48 $entry_w,50" "$staging/entry.png" ;;
 esac
+
+# ------------------------------------------------ preview (720x405 mirror)
+pv=( -size 720x405 "xc:#$bg_t" )
+[[ -f $staging/bg.png ]] && pv=( "$staging/bg.png" -resize '720x405^' -gravity center -extent 720x405 )
+args=( magick "${pv[@]}" -gravity northwest )
+[[ -f $staging/scanline.png ]] && args+=( \( -size 8x3 xc:none -fill 'rgba(0,0,0,0.12)' -draw 'rectangle 0,2 7,2' -write mpr:sc +delete -size 720x405 tile:mpr:sc \) -composite )
+if [[ -f $staging/logo.png ]]; then
+  lh=$(awk -v h="$logo_h" 'BEGIN{printf "%d", h * 0.375}')
+  args+=( \( "$staging/logo.png" -resize x$lh \) -gravity north -geometry +0+$(awk -v y="$logo_y" -v h="$lh" 'BEGIN{printf "%d", 405*y/100 - h/2}') -composite )
+fi
+font_file=$(fc-match -f '%{file}' "$family")
+if [[ -n $title ]]; then
+  ts=$(awk -v s="$title_size" 'BEGIN{printf "%d", s*0.6 < 8 ? 8 : s*0.6}')
+  args+=( -font "$font_file" -pointsize "$ts" -fill "#$title_c" -gravity north -annotate +0+$(awk -v y="$title_y" -v s="$ts" 'BEGIN{printf "%d", 405*y/100 - s/2}') "$title" )
+fi
+if [[ -n $subtitle ]]; then
+  ss=$(awk -v s="$subtitle_size" 'BEGIN{printf "%d", s*0.6 < 7 ? 7 : s*0.6}')
+  args+=( -font "$font_file" -pointsize "$ss" -fill "#$subtitle_c" -gravity north -annotate +0+$(awk -v y="$subtitle_y" -v s="$ss" 'BEGIN{printf "%d", 405*y/100 - s/2}') "$subtitle" )
+fi
+if [[ -f $staging/entry.png ]]; then
+  ew=$(awk -v w="$entry_w" 'BEGIN{printf "%d", w*0.5}')
+  args+=( \( "$staging/entry.png" -resize "${ew}x" \) -gravity north -geometry +0+$(awk -v y="$entry_y" 'BEGIN{printf "%d", 405*y/100 - 12}') -composite )
+fi
+[[ -n $hint ]] && args+=( -font "$font_file" -pointsize 8 -fill "#$dim_t" -gravity southeast -annotate +24+20 "$hint" )
+args+=( "${png_out[@]}" "$staging/preview.png" )
+"${args[@]}"
+if preview_only; then exit 0; fi
+
+if [[ -n $background_plain ]] && src=$(image_in "$background_plain"); then
+  magick "$src" -resize "${canvas_max}>" "$staging/bg-plain.png"
+fi
 
 # Spinner frames for the wait after the passphrase. Pre-rendered images, not
 # Image.Text: label rendering needs the font file, which is gone once
@@ -542,29 +570,3 @@ Plymouth.SetDisplayMessageFunction(display_message_callback);
 Plymouth.SetHideMessageFunction(hide_message_callback);
 EOF
 } > "$staging/omarchy-boot.script"
-
-# ------------------------------------------------ preview (720x405 mirror)
-pv=( -size 720x405 "xc:#$bg_t" )
-[[ -f $staging/bg.png ]] && pv=( "$staging/bg.png" -resize '720x405^' -gravity center -extent 720x405 )
-args=( magick "${pv[@]}" -gravity northwest )
-[[ -f $staging/scanline.png ]] && args+=( \( -size 8x3 xc:none -fill 'rgba(0,0,0,0.12)' -draw 'rectangle 0,2 7,2' -write mpr:sc +delete -size 720x405 tile:mpr:sc \) -composite )
-if [[ -f $staging/logo.png ]]; then
-  lh=$(awk -v h="$logo_h" 'BEGIN{printf "%d", h * 0.375}')
-  args+=( \( "$staging/logo.png" -resize x$lh \) -gravity north -geometry +0+$(awk -v y="$logo_y" -v h="$lh" 'BEGIN{printf "%d", 405*y/100 - h/2}') -composite )
-fi
-font_file=$(fc-match -f '%{file}' "$family")
-if [[ -n $title ]]; then
-  ts=$(awk -v s="$title_size" 'BEGIN{printf "%d", s*0.6 < 8 ? 8 : s*0.6}')
-  args+=( -font "$font_file" -pointsize "$ts" -fill "#$title_c" -gravity north -annotate +0+$(awk -v y="$title_y" -v s="$ts" 'BEGIN{printf "%d", 405*y/100 - s/2}') "$title" )
-fi
-if [[ -n $subtitle ]]; then
-  ss=$(awk -v s="$subtitle_size" 'BEGIN{printf "%d", s*0.6 < 7 ? 7 : s*0.6}')
-  args+=( -font "$font_file" -pointsize "$ss" -fill "#$subtitle_c" -gravity north -annotate +0+$(awk -v y="$subtitle_y" -v s="$ss" 'BEGIN{printf "%d", 405*y/100 - s/2}') "$subtitle" )
-fi
-if [[ -f $staging/entry.png ]]; then
-  ew=$(awk -v w="$entry_w" 'BEGIN{printf "%d", w*0.5}')
-  args+=( \( "$staging/entry.png" -resize "${ew}x" \) -gravity north -geometry +0+$(awk -v y="$entry_y" 'BEGIN{printf "%d", 405*y/100 - 12}') -composite )
-fi
-[[ -n $hint ]] && args+=( -font "$font_file" -pointsize 8 -fill "#$dim_t" -gravity southeast -annotate +24+20 "$hint" )
-args+=( "$staging/preview.png" )
-"${args[@]}"

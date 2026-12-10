@@ -12,7 +12,7 @@ after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
 const parallelRenders = 4;
 const toolsOfAnIdlePass = ["dirname", "dirname", "find", "head", "head", "python3", "realpath"];
-const cards = ["custom-desk", "custom-desk-lock", "custom-home", "custom-home-lock", "eyes", "stock", "terminal", "theme", "video-my clip.mp4", "video-tour.webm"];
+const cards = ["custom-desk", "custom-desk-lock", "custom-home", "custom-home-lock", "eyes", "stock", "terminal", "theme", "video-my clip.mp4", "video-omarchy-eye.mp4", "video-tour.webm"];
 const pngs = (theme, names = cards) => names.map((name) => `${name}-${theme}.png`).sort();
 
 const generator = (name, out = "$1/preview.png") => `#!${bash}
@@ -36,7 +36,8 @@ function setUp(name) {
   fs.mkdirSync(path.join(dir, "app", "plymouth"));
   for (const file of ["plymouth/previews.sh", "extras/safe-paths.sh", "extras/safe-paths.py"])
     fs.copyFileSync(path.join(root, file), at("app", file));
-  for (const id of ["eyes", "terminal", "theme"]) write(at("app/plymouth", id, "generate.sh"), generator(id));
+  write(at("app/plymouth/eyes/generate.sh"), fs.readFileSync(path.join(root, "plymouth/eyes/generate.sh"), "utf8"));
+  for (const id of ["terminal", "theme"]) write(at("app/plymouth", id, "generate.sh"), generator(id));
   write(at("app/plymouth/custom/generate.sh"), generator("$3"));
   write(at("app/plymouth/cliptwin.sh"), generator("$2 $3"));
   write(at("app/plymouth/custom/genlock.sh"), generator("lock:$2", "$3"));
@@ -47,7 +48,7 @@ function setUp(name) {
   write(at("bin/magick"), `#!${bash}\necho stock > "\${@: -1}"\n`, 0o755);
   write(at("omarchy/default/plymouth/logo.png"), "");
   write(path.join(home, ".local/state/omarchy/current/theme.name"), "night\n");
-  for (const clip of ["my clip.mp4", "tour.webm", "notes.txt"]) write(path.join(home, ".config/omarchy/lock-videos", clip), "");
+  for (const clip of ["my clip.mp4", "omarchy-eye.mp4", "tour.webm", "notes.txt"]) write(path.join(home, ".config/omarchy/lock-videos", clip), "");
   for (const conf of ["desk", "home"]) write(path.join(home, ".config/omarchy/boot-designs", `${conf}.conf`), "");
   return { home, gate: at("gate"), log: at("render.log"), toolLog: at("tools.log"), dir, out: path.join(home, ".local/state/omarchy/lock-explorer-boot-previews") };
 }
@@ -97,6 +98,28 @@ test("a new theme renders every boot preview, four at a time", async () => {
   assert.deepEqual(fs.readdirSync(place.dir).filter((name) => name.startsWith("tmp.")), [], "a staging directory was left behind");
 });
 
+test("a built-in clip and the same clip of the user share one render", async () => {
+  const place = setUp("twins");
+  const cold = await render(place);
+  assert.deepEqual(cold.started.filter((name) => name.includes("omarchy-eye.mp4")), ["eyes omarchy-eye.mp4"]);
+  const picture = (name) => fs.readFileSync(path.join(place.out, `${name}-night.png`), "utf8");
+  assert.equal(picture("video-omarchy-eye.mp4"), picture("eyes"));
+  for (const [missing, renderer] of [["eyes", "eyes omarchy-eye.mp4"], ["video-omarchy-eye.mp4", "video:omarchy-eye.mp4 omarchy-eye.mp4"]]) {
+    fs.rmSync(path.join(place.out, `${missing}-night.png`));
+    const again = await render(place);
+    assert.deepEqual(again.started, [renderer]);
+    assert.deepEqual(again.files, pngs("night"));
+  }
+});
+
+test("every built-in clip design names its clip where previews.sh reads it", () => {
+  const designs = fs.readFileSync(path.join(root, "Designs.js"), "utf8");
+  const clips = [...designs.matchAll(/id: "([a-z]+)".*boot: true.*clipFile: "([^"]+)"/g)];
+  assert.ok(clips.length >= 3);
+  for (const [, id, clip] of clips)
+    assert.match(fs.readFileSync(path.join(root, "plymouth", id, "generate.sh"), "utf8"), new RegExp(`/cliptwin\\.sh".* ${id} ${clip.replaceAll(".", "\\.")}\\n$`));
+});
+
 test("a pass with nothing to render starts no tool per preview", async () => {
   const place = setUp("idle");
   assert.deepEqual((await render(place)).files, pngs("night"));
@@ -128,5 +151,6 @@ test("a preview that cannot be written safely fails the pass and follows no link
   const run = await render(place);
   assert.equal(run.status, 1);
   assert.equal(fs.existsSync(victim), false);
+  assert.deepEqual(fs.readdirSync(place.dir).filter((name) => name.startsWith("tmp.")), [], "a staging directory was left behind");
   assert.deepEqual(run.files, pngs("night"));
 });

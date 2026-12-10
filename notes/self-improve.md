@@ -111,8 +111,39 @@ It fails when fewer than eight tools run together, when the QML check reads a fi
 It also covers the failures of both checks, which had no test.
 Each of these failures was seen with a deliberate regression.
 
+## 6. The boot thumbnails do only the work that a thumbnail needs
+
+| Measure, median of 9 alternating runs | Before | After |
+|---|---|---|
+| Render of all 13 boot previews after a theme change | 1905 ms | 895 ms |
+| One clip thumbnail | 274 ms | 117 ms |
+| Thumbnail of the theme colors screen | 73 ms | 49 ms |
+| Thumbnail of the terminal screen | 146 ms | 122 ms |
+| Thumbnail of a plain custom layout | 242 ms | 150 ms |
+| Thumbnail of a custom layout with a wallpaper | 1271 ms | 667 ms |
+| Lock design and its thumbnail for a layout with a wallpaper | 373 ms | 313 ms |
+| Renders for 3 built-in clips that are also in the user's folder | 6 | 3 |
+
+Each generator made parts of the real boot theme, such as 12 spinner images, and then threw them away.
+In preview mode a generator now writes its thumbnail first and stops.
+Thumbnails and the images that they are made from use a light PNG compression.
+All 13 thumbnails together take 3.3 MB, where they took 3.1 MB.
+A built-in clip design and the same clip in the user's folder show the same picture, so one render now serves both.
+All 13 thumbnails had identical pixels before and after.
+A complete boot theme also had the same files, the same pixels and the same file sizes, because the fast compression is only for thumbnails.
+No test was removed.
+
+`tests/boot-thumbnails.test.cjs` is the ratchet.
+It runs each real generator with recording image tools, and fails when a thumbnail starts one more tool or is written with slow compression.
+It also fails when a complete boot theme misses a file or uses the fast compression.
+The generators had no test.
+`tests/boot-previews.test.cjs` fails when a built-in clip renders twice.
+Six deliberate regressions each made one of these tests fail.
+
 ## Open measurements
 
+- A custom boot layout reads its file again for each of about 20 values, with two processes each time.
+  `layout_val` in `plymouth/common.sh` takes about 52 ms of the 150 ms for a plain custom thumbnail.
 - `make test` uses about 20 s of processor time, mostly for `qmllint`.
   The contract test and the QML check both read the 37 module files.
 - `Explorer.qml` builds a complete hidden lock design for `snapshotWindow`, with a cost that the noise hides.

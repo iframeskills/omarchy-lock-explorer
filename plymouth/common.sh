@@ -5,6 +5,17 @@
 
 omarchy_theme_dir="$HOME/.local/state/omarchy/current/theme"
 
+# With PREVIEW_ONLY=1 a generator writes its thumbnail and stops. A thumbnail
+# stays on this disk, so it is packed fast instead of small: the pixels are the
+# same and the write takes about a third of the time.
+# shellcheck disable=SC2034
+fast_png=(-define png:compression-level=1)
+preview_only() { [[ ${PREVIEW_ONLY:-0} == 1 ]]; }
+# Goes in front of the output file of every image a thumbnail is made from;
+# empty for a real theme, where the size of the files on the EFI partition counts.
+png_out=()
+if preview_only; then png_out=("${fast_png[@]}"); fi
+
 # theme_color <key> [fallback-key] -> hex without '#', empty if neither is set
 # or the value is not a plain hex color. Theme files are third-party input and
 # these values end up inside generated scripts and privileged commands, so

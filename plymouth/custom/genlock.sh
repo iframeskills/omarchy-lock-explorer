@@ -6,6 +6,7 @@
 #
 # Usage: genlock.sh <layout.conf> <name> [preview-out.png]
 set -euo pipefail
+# shellcheck source=plymouth/common.sh
 source "$(dirname "$(realpath "$0")")/../common.sh"
 # shellcheck source=extras/safe-paths.sh
 source "$(dirname "$(realpath "$0")")/../../extras/safe-paths.sh"
@@ -188,6 +189,6 @@ if [[ $entry != none ]]; then
 fi
 pv_tmp=$(mktemp --suffix=.png)
 trap 'rm -f -- "$pv_tmp"' EXIT
-args+=( "$pv_tmp" )
+args+=( "${fast_png[@]}" "$pv_tmp" )
 "${args[@]}"
 put_file "$(dirname "$preview_out")" "$(basename "$preview_out")" < "$pv_tmp"
