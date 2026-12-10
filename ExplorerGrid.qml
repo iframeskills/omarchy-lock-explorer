@@ -49,8 +49,9 @@ GridView {
     readonly property int rank: index - root.gridTopRow * root.columns
     readonly property bool mayLoad: inView && rank < root.thumbSlots
     property bool wanted: false
-    onMayLoadChanged: if (mayLoad) wanted = true
-    Component.onCompleted: if (mayLoad) wanted = true
+    onMayLoadChanged: if (mayLoad) Qt.callLater(buildAfterScrollIsDrawn.start)
+    Component.onCompleted: if (mayLoad) Qt.callLater(buildAfterScrollIsDrawn.start)
+    Timer { id: buildAfterScrollIsDrawn; interval: 32; onTriggered: if (cell.inView) cell.wanted = true }
 
     readonly property string cachedThumb: root.thumbFor(modelData.id)
     readonly property bool designUp: thumbLoader.status === Loader.Ready && !!thumbLoader.item && !!thumbLoader.item.item

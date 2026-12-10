@@ -30,22 +30,26 @@ function offscreenWindow(file) {
   ];
 }
 
-function runProbe(probe, edits = []) {
+const bareCommons = Object.fromEntries(["Style", "Color", "Settings"].map((name) => [name, "pragma Singleton\nimport QtQml\nQtObject {}\n"]));
+
+function runProbe(probe, edits = [], { commons = bareCommons, tools = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-explorer-probe-"));
   const shell = path.join(dir, "shell");
   copyPlugin(path.join(shell, "app"), edits);
   fs.writeFileSync(path.join(shell, "app", "Probe.qml"), probe);
   fs.writeFileSync(path.join(shell, "shell.qml"), 'import Quickshell\nimport "app"\nShellRoot { Probe {} }\n');
   fs.mkdirSync(path.join(shell, "Commons"));
-  for (const name of ["Style", "Color", "Settings"])
-    fs.writeFileSync(path.join(shell, "Commons", `${name}.qml`), "pragma Singleton\nimport QtQml\nQtObject {}\n");
+  for (const [name, source] of Object.entries(commons)) fs.writeFileSync(path.join(shell, "Commons", `${name}.qml`), source);
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  for (const [name, source] of Object.entries(tools)) fs.writeFileSync(path.join(bin, name), source, { mode: 0o755 });
   fs.mkdirSync(path.join(shell, "Ui"));
-  fs.writeFileSync(path.join(shell, "Ui", "BorderSurface.qml"), "import QtQuick\nRectangle {\n  property var borderSpec\n  property var padding\n}\n");
+  fs.writeFileSync(path.join(shell, "Ui", "BorderSurface.qml"), "import QtQuick\nRectangle {\n  property var borderSpec\n  property var padding\n  property real contentTopInset: 2\n  property real contentBottomInset: 2\n  property real contentLeftInset: 2\n  property real contentRightInset: 2\n}\n");
   const home = path.join(dir, "home");
   const runtime = path.join(dir, "runtime");
   fs.mkdirSync(home);
   fs.mkdirSync(runtime, { mode: 0o700 });
-  const env = { ...process.env, HOME: home, XDG_RUNTIME_DIR: runtime, XDG_CONFIG_HOME: path.join(home, ".config"),
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, XDG_RUNTIME_DIR: runtime, XDG_CONFIG_HOME: path.join(home, ".config"),
     XDG_STATE_HOME: path.join(home, ".state"), XDG_CACHE_HOME: path.join(home, ".cache"), QT_QPA_PLATFORM: "offscreen" };
   delete env.WAYLAND_DISPLAY;
   delete env.DISPLAY;

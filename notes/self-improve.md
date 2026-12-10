@@ -165,11 +165,39 @@ It also covers the content of the lock design and the places in the thumbnail, w
 `extras/test-layout-values.sh` has eight new checks, such as an empty first value, a hostile key name and the 64 KiB limit.
 Three deliberate regressions each made one of these tests fail.
 
+## 8. The design grid shows a jump before it builds the previews
+
+| Measure, median of 15 alternating runs | Before | After |
+|---|---|---|
+| `Home` in the Animation tab, from the key to the second frame after it | 83 ms | 39 ms |
+| `End`, same method | 43 ms | 37 ms |
+| `Page Down` and `Page Up`, same method | 22 and 38 ms | 23 and 40 ms |
+| `Home`, until all previews in view are complete | 68 ms | 98 ms |
+| `Page Up`, same method | 35 ms | 51 ms |
+| `End` and `Page Down`, same method | 538 and 628 ms | 605 and 672 ms |
+| Lock designs that a `Home` key press builds before it returns | up to 14 | 0 |
+| `node --test tests/*.test.cjs` with the new tests | about 2.0 s | about 3.7 s |
+
+A jump in the grid built a complete lock screen for each new card inside the key press.
+With other work on the computer, `Home` took 114 to 151 ms, which is more than the 100 ms limit for a tap.
+A card now starts its preview 32 ms after the key press, so the grid draws the new position first.
+The cost is that the last preview is complete 16 to 67 ms later.
+The order of the previews did not change.
+No test was removed.
+
+`tests/explorer-response.test.cjs` is the ratchet.
+It runs the real explorer offscreen with real key presses and mouse clicks, and waits for the second frame after each one.
+It fails when one of 20 actions takes 100 ms or more in every round, or when the explorer takes 1 s or more to open.
+It runs three rounds side by side, and up to three more when a step is over the limit, because other work only adds time.
+It also fails when a jump builds a lock design inside the key press.
+The old grid and a 100 ms delay in the search each made it fail.
+The same file covers the main user flow, which had no test: find a design by search, use it with Enter, and see an error when the shell refuses it.
+
 ## Open measurements
 
 - `make test` uses about 20 s of processor time, mostly for `qmllint`.
   The contract test and the QML check both read the 37 module files.
 - `Explorer.qml` builds a complete hidden lock design for `snapshotWindow`, with a cost that the noise hides.
-- The explorer answers in at most 20 ms to a selection, a search letter and a tab change, measured offscreen.
-  No test holds that limit yet.
+- The first clip design that loads blocks the explorer once for about 250 ms.
+  The source is probably the start of the video library, but it is not traced.
 - Dead code is not searched yet.
