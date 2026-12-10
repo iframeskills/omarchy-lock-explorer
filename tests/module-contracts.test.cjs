@@ -3,7 +3,7 @@ const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { test } = require("node:test");
+const { after, describe, test } = require("node:test");
 
 const root = path.join(__dirname, "..");
 const modulePattern = /^(Service|Explorer|Designer).*\.qml$/;
@@ -18,13 +18,39 @@ function findQmllint() {
 const qmllint = findQmllint();
 const skip = qmllint ? false : "qmllint is not installed";
 
-function contractProblems(dir) {
-  const files = fs.readdirSync(dir).filter((name) => modulePattern.test(name));
+const lintShards = 4;
+const work = { linted: 0, running: 0, peak: 0 };
+
+function lint(dir, files) {
+  work.linted += files.length;
+  work.peak = Math.max(work.peak, ++work.running);
+  return new Promise((resolve, reject) => {
+    const child = spawn(qmllint, ["--json", "-", ...files], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] });
+    const chunks = [];
+    child.stdout.on("data", (chunk) => chunks.push(chunk));
+    child.on("error", reject);
+    child.on("close", () => {
+      work.running--;
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")).files);
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+}
+
+function moduleFiles(dir) {
+  return fs.readdirSync(dir).filter((name) => modulePattern.test(name));
+}
+
+async function contractProblems(dir, files) {
   const localTypes = new Set(fs.readdirSync(dir).filter((name) => name.endsWith(".qml")).map((name) => name.slice(0, -4)));
-  const run = spawnSync(qmllint, ["--json", "-", ...files], { cwd: dir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  const report = JSON.parse(run.stdout);
+  const shards = Array.from({ length: lintShards }, (_, shard) => files.filter((_, at) => at % lintShards === shard));
+  const entries = (await Promise.all(shards.filter((shard) => shard.length).map((shard) => lint(dir, shard)))).flat();
+  assert.deepEqual(entries.map((entry) => path.basename(entry.filename)).sort(), [...files].sort(), "qmllint must report every file");
   const problems = [];
-  for (const entry of report.files) {
+  for (const entry of entries) {
     for (const warning of entry.warnings) {
       const target = /not found on type "(\w+)"/.exec(warning.message);
       const broken = warning.id === "unresolved-alias" || warning.id === "alias-cycle"
@@ -32,7 +58,7 @@ function contractProblems(dir) {
       if (broken) problems.push(`${path.basename(entry.filename)}:${warning.line}: ${warning.message}`);
     }
   }
-  return { files, problems };
+  return problems;
 }
 
 function copyPlugin(dir, edits = []) {
@@ -125,45 +151,54 @@ function nestedRoots(edits = []) {
 
 const cardModules = ["ExplorerBootPage", "ExplorerCard", "ExplorerGrid", "ExplorerHeader", "ExplorerPreviewPanel", "ExplorerSettingsPage", "ExplorerSettingsPane"];
 
-test("qmllint resolves every alias and forwarded member of the split modules", { skip }, () => {
-  const { files, problems } = contractProblems(root);
-  for (const entry of ["Service.qml", "Explorer.qml", "Designer.qml"]) assert.ok(files.includes(entry));
-  assert.deepEqual(problems, []);
-});
+describe("module contracts", { concurrency: true }, () => {
+  test("qmllint resolves every alias and forwarded member of the split modules", { skip }, async () => {
+    const files = moduleFiles(root);
+    const problems = await contractProblems(root, files);
+    for (const entry of ["Service.qml", "Explorer.qml", "Designer.qml"]) assert.ok(files.includes(entry));
+    assert.deepEqual(problems, []);
+  });
 
-test("the check rejects an alias to a renamed module property", { skip }, () => {
-  const dir = brokenCopy("Service.qml", "property alias shell: settingsStore.shell", "property alias shell: settingsStore.shellRenamed");
-  try {
-    assert.match(contractProblems(dir).problems.join("\n"), /Service\.qml:\d+: Cannot resolve alias "shell"/);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+  test("the check rejects an alias to a renamed module property", { skip }, async () => {
+    const dir = brokenCopy("Service.qml", "property alias shell: settingsStore.shell", "property alias shell: settingsStore.shellRenamed");
+    try {
+      assert.match((await contractProblems(dir, ["Service.qml"])).join("\n"), /Service\.qml:\d+: Cannot resolve alias "shell"/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
-test("the check rejects a forwarder to a missing module method", { skip }, () => {
-  const dir = brokenCopy("Explorer.qml", "return navigation.nextTourStep()", "return navigation.nextTourStepRenamed()");
-  try {
-    assert.match(contractProblems(dir).problems.join("\n"), /Explorer\.qml:\d+: Member "nextTourStepRenamed" not found on type "ExplorerNavigation"/);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+  test("the check rejects a forwarder to a missing module method", { skip }, async () => {
+    const dir = brokenCopy("Explorer.qml", "return navigation.nextTourStep()", "return navigation.nextTourStepRenamed()");
+    try {
+      assert.match((await contractProblems(dir, ["Explorer.qml"])).join("\n"), /Explorer\.qml:\d+: Member "nextTourStepRenamed" not found on type "ExplorerNavigation"/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
-test("every module nested in the explorer window receives the explorer root", { skip: quickshellSkip }, async () => {
-  const result = await nestedRoots();
-  assert.equal(result.window, true);
-  assert.deepEqual([...new Set(result.modules.map((m) => m.type))].filter((t) => cardModules.includes(t)).sort(), cardModules);
-  assert.deepEqual(result.modules.filter((m) => !m.ok), []);
-});
+  test("every module nested in the explorer window receives the explorer root", { skip: quickshellSkip }, async () => {
+    const result = await nestedRoots();
+    assert.equal(result.window, true);
+    assert.deepEqual([...new Set(result.modules.map((m) => m.type))].filter((t) => cardModules.includes(t)).sort(), cardModules);
+    assert.deepEqual(result.modules.filter((m) => !m.ok), []);
+  });
 
-test("the root check rejects a nested module that binds root to itself", { skip: quickshellSkip }, async () => {
-  const result = await nestedRoots([["ExplorerSettingsPane.qml", "ExplorerSettingsPage { id: settingsPage; root: settingsPane.root }", "ExplorerSettingsPage { id: settingsPage; root: root }"]]);
-  assert.deepEqual(result.modules.filter((m) => !m.ok).map((m) => m.type), ["ExplorerSettingsPage"]);
-});
+  test("the root check rejects a nested module that binds root to itself", { skip: quickshellSkip }, async () => {
+    const result = await nestedRoots([["ExplorerSettingsPane.qml", "ExplorerSettingsPage { id: settingsPage; root: settingsPane.root }", "ExplorerSettingsPage { id: settingsPage; root: root }"]]);
+    assert.deepEqual(result.modules.filter((m) => !m.ok).map((m) => m.type), ["ExplorerSettingsPage"]);
+  });
 
-test("the root check rejects an explorer window that binds the card root to itself", { skip: quickshellSkip }, async () => {
-  const result = await nestedRoots([["ExplorerWindow.qml", "ExplorerCard { id: card; root: panel.root }", "ExplorerCard { id: card; root: root }"]]);
-  assert.equal(result.window, true);
-  assert.equal(result.modules[0].type, "ExplorerCard");
-  assert.deepEqual(result.modules.filter((m) => m.ok), []);
+  test("the root check rejects an explorer window that binds the card root to itself", { skip: quickshellSkip }, async () => {
+    const result = await nestedRoots([["ExplorerWindow.qml", "ExplorerCard { id: card; root: panel.root }", "ExplorerCard { id: card; root: root }"]]);
+    assert.equal(result.window, true);
+    assert.equal(result.modules[0].type, "ExplorerCard");
+    assert.deepEqual(result.modules.filter((m) => m.ok), []);
+  });
+
+  after(() => {
+    if (skip) return;
+    assert.equal(work.linted, moduleFiles(root).length + 2, "lint each module once, and only the edited file of each broken copy");
+    assert.ok(work.peak >= lintShards, `the lint shards must run together, peak was ${work.peak}`);
+  });
 });
