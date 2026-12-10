@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { after, describe, test } = require("node:test");
+const { copyPlugin, offscreenWindow, quickshellSkip, runProbe } = require("./quickshell-probe.cjs");
 
 const root = path.join(__dirname, "..");
 const modulePattern = /^(Service|Explorer|Designer).*\.qml$/;
@@ -61,27 +62,11 @@ async function contractProblems(dir, files) {
   return problems;
 }
 
-function copyPlugin(dir, edits = []) {
-  fs.mkdirSync(dir, { recursive: true });
-  for (const name of fs.readdirSync(root).filter((name) => /\.(qml|js)$/.test(name)))
-    fs.copyFileSync(path.join(root, name), path.join(dir, name));
-  fs.cpSync(path.join(root, "designs"), path.join(dir, "designs"), { recursive: true });
-  fs.cpSync(path.join(root, "explorer-strings"), path.join(dir, "explorer-strings"), { recursive: true });
-  for (const [file, from, to] of edits) {
-    const target = path.join(dir, file);
-    const source = fs.readFileSync(target, "utf8");
-    assert.ok(typeof from === "string" ? source.includes(from) : source.search(from) >= 0, `${file} no longer has the fixture line ${from}`);
-    fs.writeFileSync(target, source.replace(from, to));
-  }
-}
-
 function brokenCopy(file, from, to) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-explorer-contracts-"));
   copyPlugin(dir, [[file, from, to]]);
   return dir;
 }
-
-const quickshellSkip = spawnSync("quickshell", ["--version"]).status === 0 ? false : "quickshell is not installed";
 
 const windowProbe = `import QtQuick
 Item {
@@ -99,54 +84,8 @@ Item {
 }
 `;
 
-const offscreenWindow = [
-  ["ExplorerWindow.qml", /^PanelWindow \{$/m, "FloatingWindow {"],
-  ["ExplorerWindow.qml", /^  anchors \{ top: true.*\n/m, ""],
-  ["ExplorerWindow.qml", /^  exclusionMode:.*\n/m, ""],
-  ["ExplorerWindow.qml", /^  WlrLayershell\..*\n/gm, ""],
-];
-
 function nestedRoots(edits = []) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-explorer-roots-"));
-  const shell = path.join(dir, "shell");
-  copyPlugin(path.join(shell, "app"), [...offscreenWindow, ...edits]);
-  fs.writeFileSync(path.join(shell, "app", "WindowProbe.qml"), windowProbe);
-  fs.writeFileSync(path.join(shell, "shell.qml"), 'import Quickshell\nimport "app"\nShellRoot { WindowProbe {} }\n');
-  fs.mkdirSync(path.join(shell, "Commons"));
-  for (const name of ["Style", "Color", "Settings"])
-    fs.writeFileSync(path.join(shell, "Commons", `${name}.qml`), "pragma Singleton\nimport QtQml\nQtObject {}\n");
-  fs.mkdirSync(path.join(shell, "Ui"));
-  fs.writeFileSync(path.join(shell, "Ui", "BorderSurface.qml"), "import QtQuick\nRectangle {\n  property var borderSpec\n  property var padding\n}\n");
-  const home = path.join(dir, "home");
-  const runtime = path.join(dir, "runtime");
-  fs.mkdirSync(home);
-  fs.mkdirSync(runtime, { mode: 0o700 });
-  const env = { ...process.env, HOME: home, XDG_RUNTIME_DIR: runtime, XDG_CONFIG_HOME: path.join(home, ".config"),
-    XDG_STATE_HOME: path.join(home, ".state"), XDG_CACHE_HOME: path.join(home, ".cache"), QT_QPA_PLATFORM: "offscreen" };
-  delete env.WAYLAND_DISPLAY;
-  delete env.DISPLAY;
-  return new Promise((resolve, reject) => {
-    const child = spawn("quickshell", ["-p", path.join(shell, "shell.qml")], { env, stdio: ["ignore", "pipe", "pipe"] });
-    let output = "";
-    let result = null;
-    const timer = setTimeout(() => child.kill("SIGKILL"), 30000);
-    const read = (chunk) => {
-      output += chunk;
-      const match = /RESULT (\{.*\})/.exec(output);
-      if (match && !result) {
-        result = JSON.parse(match[1]);
-        child.kill("SIGTERM");
-      }
-    };
-    child.stdout.on("data", read);
-    child.stderr.on("data", read);
-    child.on("close", () => {
-      clearTimeout(timer);
-      fs.rmSync(dir, { recursive: true, force: true });
-      if (result) resolve(result);
-      else reject(new Error(`quickshell printed no result:\n${output.slice(-2000)}`));
-    });
-  });
+  return runProbe(windowProbe, [...offscreenWindow("ExplorerWindow.qml"), ...edits]);
 }
 
 const cardModules = ["ExplorerBootPage", "ExplorerCard", "ExplorerGrid", "ExplorerHeader", "ExplorerPreviewPanel", "ExplorerSettingsPage", "ExplorerSettingsPane"];

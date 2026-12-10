@@ -44,16 +44,33 @@ It scans 40 files and fails when a scan starts one tool more than the numbers in
 Both failures were seen with a deliberate regression.
 The same file covers the output of the scans, which had no test.
 
+## 3. The hidden preview design loads after the service starts
+
+| Measure | Before | After |
+|---|---|---|
+| Time that the creation of the service blocks the shell, median of 9 alternating offscreen runs | 66 ms | 28 ms |
+| Longest later pause in the first 700 timer ticks, same runs | 4 ms | 18 ms |
+| Lock designs that exist when the service is created | 1 | 0 |
+
+`ServicePreview.qml` built a complete hidden lock design while the service started.
+An asynchronous `Loader` now builds it in small steps after the start.
+If a preview opens before the design is complete, the `Loader` completes it at once.
+Thus the preview looks and behaves as before.
+No test was removed.
+
+`tests/preview-startup.test.cjs` is the ratchet.
+It fails when a lock design exists at the start of the service.
+It also fails when an opened preview has no design at once, has no keyboard focus, or does not show the typed text.
+A load that is always synchronous and a load that is always asynchronous both made it fail.
+`tests/quickshell-probe.cjs` holds the offscreen set-up that this file shares with `tests/module-contracts.test.cjs`.
+
 ## Open measurements
 
 - The scripts `extras/test-*.sh` and `extras/test-*.py` pass, but `make test` does not run them.
   They take between 0.04 s and 1.5 s each.
   `extras/test-safe-paths.sh` contains a `sleep 0.3`.
 - `extras/qml-syntax-check.sh` takes 4.2 s in one process, and `make test` does not run it.
-- `ServicePreview.qml` builds a complete hidden lock design while the service starts.
-  Without it, the creation of the service blocks the shell for a median of 57 ms instead of 107 ms (6 alternating offscreen runs).
-  A `Loader` that builds it asynchronously can remove that block, and must build it at once when a preview opens first.
-- `Explorer.qml` does the same for `snapshotWindow`, with a smaller cost that the noise hides.
+- `Explorer.qml` builds a complete hidden lock design for `snapshotWindow`, with a cost that the noise hides.
 - The explorer answers in at most 20 ms to a selection, a search letter and a tab change, measured offscreen.
   No test holds that limit yet.
 - Dead code is not searched yet.
