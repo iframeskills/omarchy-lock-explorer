@@ -64,6 +64,28 @@ It also fails when an opened preview has no design at once, has no keyboard focu
 A load that is always synchronous and a load that is always asynchronous both made it fail.
 `tests/quickshell-probe.cjs` holds the offscreen set-up that this file shares with `tests/module-contracts.test.cjs`.
 
+## 4. The boot previews render four at a time
+
+| Measure | Before | After |
+|---|---|---|
+| Render of all 13 boot previews after a theme change, median of 7 alternating runs | 3338 ms | 1004 ms |
+| Pass with nothing to render, median of 9 alternating runs | 34 ms | 16 ms |
+| Generators that run together | 1 | 4 |
+| Tools that a pass with nothing to render starts for each preview | 1 to 3 | 0 |
+
+`plymouth/previews.sh` runs each time the boot tab or the editor tab opens, and renders all thumbnails again after a theme change.
+It rendered one thumbnail after the other, and started `basename`, `dirname`, `mktemp` and `rm` also for thumbnails that existed.
+It now renders four at a time, and starts tools only for a missing or outdated thumbnail.
+Eight at a time took a 797 ms median, which is a small gain for twice the load on the desktop.
+All 13 images and the generated lock designs were identical before and after.
+One thumbnail that cannot be written no longer stops the thumbnails after it, and the script still fails.
+No test was removed.
+
+`tests/boot-previews.test.cjs` is the ratchet.
+It fails when fewer or more than four generators run together, or when a pass with nothing to render starts one more tool.
+It also covers the file names, the removal of old themes, an edited layout, a generator that fails, and a link in place of a thumbnail.
+None of these had a test.
+
 ## Open measurements
 
 - The scripts `extras/test-*.sh` and `extras/test-*.py` pass, but `make test` does not run them.
