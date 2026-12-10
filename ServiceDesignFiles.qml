@@ -167,13 +167,7 @@ echo "$target"
   Process {
     id: componentsProc
     running: true
-    // slug<TAB>json, one component per line. The files the designer writes
-    // have no newlines in them; tr keeps a hand-edited one from splitting the
-    // listing across lines. Plain files of at most 64 KiB only: a FIFO or a
-    // huge file would hold the scan up.
-    command: ["bash", "-c",
-      'dir="$1"; mkdir -p "$dir"; for f in "$dir"/*.json; do [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %s -- "$f")" -le 65536 ] || continue; printf "%s\\t" "$(basename "$f" .json)"; head -c 65536 -- "$f" | tr -d "\\n"; printf "\\n"; done',
-      "components", root.componentsDir]
+    command: ["bash", root.pluginDir + "/extras/list-components.sh", root.componentsDir]
     stdout: StdioCollector {
       id: componentsOut
       waitForEnd: true
@@ -277,7 +271,7 @@ fi
     // Files built on ClipDesign are tagged (with their clip file when it is
     // named inline) so they keep their animation flag and their video across
     // rescans.
-    command: ["bash", "-c", "for f in \"$0\"/*.qml; do [ -f \"$f\" ] || continue; c=$(grep -o 'clipName: \"[^\"]*\"' \"$f\" 2>/dev/null | head -1 | cut -d'\"' -f2); if [ -n \"$c\" ]; then printf '%s\\tclip\\t%s\\n' \"$f\" \"$c\"; elif grep -q ClipDesign \"$f\" 2>/dev/null; then printf '%s\\tclip\\n' \"$f\"; elif grep -q '// designer:1:' \"$f\" 2>/dev/null; then printf '%s\\tdesigner\\n' \"$f\"; else printf '%s\\n' \"$f\"; fi; done", root.userDesignsDir]
+    command: ["bash", root.pluginDir + "/extras/list-designs.sh", root.userDesignsDir]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
