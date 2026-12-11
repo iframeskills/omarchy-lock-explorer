@@ -37,6 +37,11 @@ GridView {
     width: root.grid.cellWidth
     height: root.grid.cellHeight
 
+    readonly property bool onScreen: inView && y + root.thumbHeight > root.grid.contentY
+      && y < root.grid.contentY + root.grid.height
+    property bool settled: false
+    readonly property bool live: inView && (onScreen || !settled)
+
     // Its turn to build: see thumbSlots. Once started it stays built.
     readonly property int rank: index - root.gridTopRow * root.columns
     readonly property bool mayLoad: inView && rank < root.thumbSlots
@@ -52,19 +57,22 @@ GridView {
     property bool liveShown: false
     onDesignUpChanged: {
       if (!designUp) return
+      settleAgain()
       if (cachedThumb.length === 0) liveShown = true
       else thumbnailRevealTimer.restart()
       if (cachedThumb.length === 0) grabTimer.restart()
     }
-    onCachedThumbChanged: if (cachedThumb.length === 0 && designUp) grabTimer.restart()
-    onInViewChanged: if (inView && designUp && cachedThumb.length === 0) grabTimer.restart()
+    onCachedThumbChanged: if (cachedThumb.length === 0 && designUp) { settleAgain(); grabTimer.restart() }
+    onInViewChanged: if (inView && designUp && cachedThumb.length === 0) { settleAgain(); grabTimer.restart() }
+    function settleAgain() { settled = false; settleTimer.restart() }
     Timer { id: thumbnailRevealTimer; interval: 700; onTriggered: cell.liveShown = true }
     // A first picture soon, so a quick change of tab already has one,
     // and a second once slow wallpapers and intros have finished.
     Timer { id: grabTimer; interval: 1200; onTriggered: { cell.grabThumb(false); regrabTimer.restart() } }
     Timer { id: regrabTimer; interval: 3500; onTriggered: cell.grabThumb(true) }
+    Timer { id: settleTimer; interval: 6000; onTriggered: cell.settled = true }
     function grabThumb(again) {
-      if (!root.opened || !cell.inView || !thumbLoader.item || (!again && cell.cachedThumb.length > 0)) return
+      if (!root.opened || !cell.live || !thumbLoader.item || (!again && cell.cachedThumb.length > 0)) return
       var id = cell.modelData.id
       var key = root.thumbStateKey
       var dpr = Screen.devicePixelRatio || 1
@@ -99,7 +107,7 @@ GridView {
           height: root.panel.height
           scale: (frame.width - frame.border.width * 2) / root.panel.width
           transformOrigin: Item.TopLeft
-          visible: cell.inView
+          visible: cell.live
           opacity: cell.liveShown ? 1 : 0
           Behavior on opacity { NumberAnimation { duration: 180 } }
           Loader {
@@ -133,7 +141,7 @@ GridView {
               passwordText: "omarchy"
               videoPath: root.service ? root.service.videoPath : ""
               // Only the cell on screen decodes, the rest hold still.
-              videoPlaying: cell.inView
+              videoPlaying: cell.live
             }
           }
         }

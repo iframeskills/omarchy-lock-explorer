@@ -159,4 +159,55 @@ describe("the designer and the settings pages", { concurrency: true, skip: quick
     ]`, { edits });
     assert.deepEqual(seen, { behind: false, after: true });
   });
+
+  const quickPictures = [["id: grabTimer; interval: 1200;", "id: grabTimer; interval: 60;"], ["id: regrabTimer; interval: 3500;", "id: regrabTimer; interval: 60;"],
+    ["id: settleTimer; interval: 6000;", "id: settleTimer; interval: 600;"]].map(([from, to]) => ["ExplorerGrid.qml", from, to]);
+  const scrolledGrid = `
+    { run: function() {
+      seen.cells = function() {
+        var found = { shown: [], hidden: [] }
+        for (var i = 0; i < ex.grid.count; i++) {
+          var cell = ex.grid.itemAtIndex(i)
+          if (!cell || !cell.inView) continue
+          var top = cell.y - ex.grid.contentY
+          found[top + ex.thumbHeight > 0 && top < ex.grid.height ? "shown" : "hidden"].push(cell)
+        }
+        return found
+      }
+      seen.running = function(cells) { return cells.filter(function(cell) { return animated(cell) > 0 }).length }
+      seen.pictured = function(cells) { return cells.every(function(cell) { return ex.thumbFor(cell.modelData.id).length > 0 }) }
+      ex.open("{}"); ex.mainTab = "animation"
+    } },
+    { until: function() { return !ex.revealTimer.running && ex.grid.count > 18 }, run: function() { seen.ran = {}; seen.scrollTo = 2.37 * ex.grid.cellHeight } },
+    { until: function() { if (ex.grid.contentY !== seen.scrollTo) ex.grid.contentY = seen.scrollTo; var all = seen.cells(); all.hidden.forEach(function(cell) { if (animated(cell) > 0) seen.ran[cell.index] = true }); return all.shown.length >= 9 && all.hidden.length >= 3 && all.shown.concat(all.hidden).every(function(cell) { return cell.designUp }) },
+      run: function() { var all = seen.cells(); delete seen.scrollTo; seen.hiddenRunAtFirst = all.hidden.every(function(cell) { return seen.ran[cell.index] }); delete seen.ran } },
+    { until: function() { var all = seen.cells(); return seen.running(all.hidden) === 0 && seen.pictured(all.hidden) }, run: function() {
+      var all = seen.cells()
+      seen.hiddenRun = seen.running(all.hidden)
+      seen.shownRun = seen.running(all.shown) === all.shown.length
+      seen.hiddenPictured = seen.pictured(all.hidden)`;
+
+  test("a preview outside the visible grid draws itself and its picture, then rests until it scrolls into view", async () => {
+    const seen = await run(`[${scrolledGrid}
+      var next = all.hidden[all.hidden.length - 1]
+      ex.grid.contentY = next.y + ex.thumbHeight - ex.grid.height
+      seen.runsWhenShown = animated(next) > 0
+      ex.grid.contentY = next.y - ex.grid.height + 1
+      seen.runsAtTheEdge = animated(next) > 0
+      ex.grid.contentY = next.y - ex.grid.height
+      seen.runsPastTheEdge = animated(next) > 0
+    } }]`, { edits: quickPictures });
+    assert.deepEqual(seen, { hiddenRunAtFirst: true, hiddenRun: 0, shownRun: true, hiddenPictured: true, runsWhenShown: true, runsAtTheEdge: true, runsPastTheEdge: false });
+  });
+
+  test("a resting preview takes a new picture when its old one no longer counts", async () => {
+    const seen = await run(`[${scrolledGrid}
+      seen.resting = all.hidden
+      ex.thumbCache = ({})
+      seen.runsAgain = seen.running(all.hidden) === all.hidden.length
+    } },
+    { until: function() { return seen.running(seen.resting) === 0 && seen.pictured(seen.resting) }, run: function() { seen.picturedAgain = seen.pictured(seen.resting); delete seen.resting } }]`, { edits: quickPictures });
+    assert.equal(seen.runsAgain, true);
+    assert.equal(seen.picturedAgain, true);
+  });
 });

@@ -416,8 +416,38 @@ It fails when one preview runs behind the designer, when the designer does not c
 It also fails when the previews rest behind a see-through background, or when a skipped picture is not taken later.
 Four deliberate regressions each made one of these tests fail.
 
+## 18. A preview row outside the grid rests until it scrolls into view
+
+| Measure, median of 5 alternating offscreen runs in the Animation tab | Before | After |
+|---|---|---|
+| Processor use at 1920 x 1080, scrolled to the middle, as a share of one core | 27.2% | 15.4% |
+| Part of that on the thread that also handles the keys | 23.6% | 13.3% |
+| Processor use at 1536 x 864, at the top of the grid | 9.6% | 8.0% |
+| Part of that on the thread that also handles the keys | 8.4% | 7.4% |
+| Processor use at 1920 x 1080, at the bottom of the grid, where no row is hidden | 63.5% | 66.1% |
+
+The grid builds the row above and the row below the visible rows early, so that a scroll shows them at once.
+Those previews kept moving, although nobody could see them.
+Up to six of 18 previews ran unseen at the middle position.
+Such a preview now runs for 6 s, in which it draws itself and takes its two pictures.
+Then it rests, keeps its last frame, and runs again in the same step in which its first pixel scrolls into view.
+The bottom position shows the noise, because the change does nothing there.
+No test was removed.
+
+`tests/explorer-pages.test.cjs` is the ratchet.
+It fails when one preview outside the grid still runs after it has its picture, or when a preview in view does not run.
+It also fails when a preview does not wake at its first visible pixel, or takes no new picture after the old one is dropped.
+Five deliberate regressions each made one of these tests fail.
+
 ## Open measurements
 
+- The first page of the grid leaves previews empty on a tall screen, and this is a defect, not a speed cost.
+  At 2560 x 1440 and 3840 x 2160 without scaling, rows 5 and lower had no live preview 14 s after the explorer opened.
+  `gridTopRow` in `Explorer.qml` is -1 at the top, because the grid starts 4 pixels above its first row, and `thumbSlots` stops at five rows.
+  A repair changes what the user sees, so this run leaves it to the owner.
+- The bottom of the Animation tab uses about 63% of one core for the first seconds, and 16% after 30 s.
+  Without the `statusline` preview it uses 15% from the start, so the text effect of that one preview is the cost.
+  One run each; this is the next candidate.
 - The closed explorer holds 88 MB after a visit to the Styling tab and 149 MB after the Animation tab, where it holds 36 MB before the first visit.
   Seven visits in a row did not make it grow further, so this is not a leak.
   A trial that unloaded the previews and dropped their pictures 1 s after the explorer closed gave the same numbers, also when the allocator returned free memory at once.
