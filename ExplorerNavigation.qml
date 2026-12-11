@@ -39,7 +39,7 @@ Item {
     root.revealTimer.restart()
   }
   function showPanel() {
-    if (!root.gridTab) root.mainTab = "styling"
+    if (!root.gridTab) root.mainTab = root.homeTab
     root.fullPreview = false
     root.view = "panel"
     root.refocus()

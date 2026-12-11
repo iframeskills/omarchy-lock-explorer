@@ -6,7 +6,8 @@ const refuse = "#!/bin/sh\nexit 1\n";
 
 const ownDesign = 'import QtQuick\nimport "../shell/app/designs"\n\nDesignBase {}\n';
 
-const openingProbe = ({ design, view, favorites = [], tab = "", ready, result }) => `import QtQuick
+const openingProbe = ({ design, view, favorites = [], tab = "", keys = [], ready, result }) => `import QtQuick
+import QtTest
 import Quickshell
 Item {
   id: rig
@@ -21,6 +22,11 @@ Item {
     property var userDesigns: [{ id: "my-own", name: "Own", description: "", tags: ["custom"], path: "file://" + Quickshell.env("HOME") + "/Own.qml" }]
   }
   Explorer { id: ex; service: lockService }
+  TestEvent { id: input }
+  function where() { return ex.opened ? ex.mainTab + " " + ex.selectedDesign.id : "closed" }
+  function press(keys) {
+    return keys.map(function(key) { input.keyClick(Qt["Key_" + key], Qt.NoModifier, -1); return rig.where() })
+  }
   function cellsOnScreen() {
     var found = []
     for (var i = 0; i < ex.grid.count; i++) {
@@ -38,6 +44,7 @@ Item {
     onTriggered: {
       if (!(!ex.revealTimer.running && ex.keyCatcher.activeFocus && (${ready})) && ++rig.tries < 1200) return
       stop()
+      var pressed = rig.press(${JSON.stringify(keys)})
       console.warn("RESULT " + JSON.stringify(${result}))
     }
   }
@@ -76,6 +83,27 @@ describe("the explorer opens", { concurrency: true, skip: quickshellSkip }, () =
   test("on the first styling when the design in use is in no tab", async () => {
     assert.deepEqual(await run({ design: "companion", ...selection("full") }), { tab: "styling", selected: "card", onScreen: true });
   });
+
+  const afterKeys = (options) => run({ view: "full", ready: "true", result: "{ pressed: pressed }", ...options });
+
+  for (const [design, tab] of [["zen", "styling"], ["analog", "animation"], ["seismograph", "animation"], ["ghosts", "seasonal"]]) {
+    test(`and returns from Settings and Boot to ${design} on the ${tab} tab, where one Escape closes it`, async () => {
+      const home = `${tab} ${design}`;
+      const { pressed } = await afterKeys({ design, keys: ["U", "U", "B", "B", "U", "Escape", "B", "Escape", "Escape"] });
+      assert.deepEqual(pressed.filter((_, i) => i % 2 === 1), [home, home, home, home]);
+      assert.equal(pressed.at(-1), "closed");
+    });
+  }
+
+  for (const tab of ["styling", "animation", "seasonal", "favorites"])
+    test(`on the ${tab} tab, where one Escape closes it`, async () => {
+      assert.deepEqual(await afterKeys({ design: "analog", favorites: ["zen"], tab, keys: ["Escape"] }), { pressed: ["closed"] });
+    });
+
+  for (const tab of ["settings", "boot"])
+    test(`on the ${tab} page, where Escape goes to the design in use and then closes it`, async () => {
+      assert.deepEqual(await afterKeys({ design: "analog", tab, keys: ["Escape", "Escape"] }), { pressed: ["animation analog", "closed"] });
+    });
 
   for (const [width, height] of [[1920, 1080], [2560, 1440], [3840, 2160], [1440, 2560]])
     test(`with a preview in every card on a screen of ${width} x ${height}`, async () => {

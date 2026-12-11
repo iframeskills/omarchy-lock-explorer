@@ -373,10 +373,9 @@ Item {
     var r = service ? service.designsRevision : 0
     var words = searchText.trim().toLowerCase().split(/\s+/).filter(function(w) { return w.length > 0 })
     if (words.length > 0) return Designs.all(root.userDesigns).filter(function(d) { return root.matchesSearch(d, words) })
-    if (mainTab === "animation") return Designs.animations(root.userDesigns)
-    if (mainTab === "seasonal") return Designs.seasonal(root.userDesigns)
     if (mainTab === "favorites") return favoriteDesigns()
-    return Designs.stylings(root.userDesigns)
+    var lists = { styling: Designs.stylings, animation: Designs.animations, seasonal: Designs.seasonal }
+    return (lists[mainTab] || lists[homeTab])(root.userDesigns)
   }
   readonly property string pluginId: manifest && manifest.id ? String(manifest.id) : "io.github.sirjul1337.lock-explorer"
   readonly property string activeDesignId: service ? service.designId
@@ -385,6 +384,7 @@ Item {
   readonly property string avatarUrl: service ? service.avatarUrl : ""
   // Top level view: the design grid, or one of the settings pages.
   property string mainTab: "styling"
+  readonly property string homeTab: Designs.tabOf(activeDesignId, userDesigns)
   onMainTabChanged: {
     if ((mainTab === "boot" || mainTab === "editor") && service && typeof service.refreshBootPreviews === "function") service.refreshBootPreviews()
     if (mainTab !== "editor") bootEditing = ""
@@ -392,7 +392,7 @@ Item {
   }
 
   function toggleSettings(tab) {
-    mainTab = mainTab === tab ? "styling" : tab
+    mainTab = mainTab === tab ? homeTab : tab
   }
 
   function handleEscape() {
@@ -409,7 +409,7 @@ Item {
     if (fullPreview) { fullPreview = false; return }
     if (sideView && tourStep >= 0) { endTour(); return }
     if (sideView) { dismiss(); return }
-    if (mainTab !== "styling") { mainTab = "styling"; refocus(); return }
+    if (!gridTab) { mainTab = homeTab; refocus(); return }
     dismiss()
   }
 
@@ -591,13 +591,12 @@ Item {
     root.category = "all"
     // On the design in use, in the tab that lists it. The side panel takes
     // Favorites when it is starred: those are the ones switched between.
-    var home = Designs.tabOf(root.activeDesignId, root.userDesigns)
     if (root.sideView) {
-      root.mainTab = root.isFavorite(root.activeDesignId) ? "favorites" : home
+      root.mainTab = root.isFavorite(root.activeDesignId) ? "favorites" : root.homeTab
       root.tourStep = root.tourSeen ? -1 : 0
     } else {
       root.tourStep = -1
-      root.mainTab = root.requestedTab.length > 0 ? root.requestedTab : home
+      root.mainTab = root.requestedTab.length > 0 ? root.requestedTab : root.homeTab
     }
     if (!root.selectById(root.activeDesignId)) root.selectedIndex = 0
     root.requestedTab = ""
