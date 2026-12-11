@@ -567,8 +567,59 @@ A saved layout takes the password on the lock screen, also without a password pi
 A name or an id in a layout file cannot add code to the design.
 The new file adds 11 tests and takes about 0.8 s alone.
 
+## 24. A key or a mouse move on the lock screen no longer starts the wake command each time
+
+| Measure, 3 s of input on a lit lock screen | Before | After |
+|---|---|---|
+| Processor time with mouse movement, median of 5 alternating runs | 1170 ms | 660 ms |
+| Processor time with keys, same method | 1000 ms | 650 ms |
+| Processor time without input, same method | 470 to 480 ms | 470 to 480 ms |
+| Starts of the wake command with mouse movement | 9 to 19 | 4 |
+| Starts of the wake command with keys | 6 to 13 | 4 |
+
+Every key and every mouse move started the Omarchy command that lights the display, as soon as the previous one ended.
+Now the command starts at once, and then at most once a second while the input goes on.
+A request within that second is kept and runs when the second is over.
+A dark screen still wakes at once.
+The measurement ran the real Omarchy wake scripts with stand-ins for `hyprctl`, `brightnessctl` and `omarchy-shell`, on a machine with a load above 100.
+
+`tests/lock-service.test.cjs` is the ratchet.
+It counts the starts of the wake command during 1.5 s of input, and it fails on the old code.
+It also fails when the kept request is lost, and when a kept request lights a screen that went dark.
+
+## 25. The login check of the lock screen has tests, and no longer counts twice or hangs
+
+| Measure | Before | After |
+|---|---|---|
+| Tests that run `Service.qml` with a real login check | 0 | 17 |
+| Failures counted for one try when the login check itself breaks | 2 | 1 |
+| Rounds before a broken camera stops, where 5 is the limit | 6 | 5 |
+| Password checks that hang and leave the field off for good | 55 of 6000 | started again |
+
+Quickshell reports a broken login check first as an error and then as a result.
+The service handled both, so one failure counted twice.
+It now handles only the result.
+
+Quickshell starts a process for each login check, and on a busy machine some of these never answer.
+In a stress run with a load of about 140, 55 of 6000 checks hung, and the rate on a quiet machine was not measured.
+The password field then stayed off, and nothing could open the lock.
+The service now starts the check again when it has not asked for the password after 3 s, and at most 3 times with a longer wait each time.
+
+The tests use the real PAM library with their own configuration folder, so they need no extra rights and never lock the screen.
+Only the Wayland session lock and the desktop commands are stand-ins.
+They cover wrong and right passwords, the fingerprint, the camera, the security key, a dark screen, a lock that another shell left behind, and the unlock animation.
+Each of these deliberate regressions failed a test: no second start of a hung check, unlimited camera rounds, and a takeover of a lock that another copy holds.
+After the last repair of the tests, 48 runs of the file, 12 at a time, had no failure.
+No test was removed.
+
+The probe helper now stops the whole process group of a test when Quickshell ends.
+Before this, each run of `tests/lock-fallback.test.cjs` left one blocked process behind.
+
 ## Open measurements
 
+- A fingerprint, camera or security key check can hang inside Quickshell like the password check in change 25, and nothing starts it again.
+  The password still opens the lock then.
+  The cause is in the process that Quickshell starts for the check, which stops in a lock wait, and it was not found, because a debugger may not attach on this machine.
 - The designer builds every piece again when a piece is added, removed, restacked or undone.
   With 43 pieces this takes about 55 ms of processor time on a busy machine and 30 ms on a quiet one, and it also starts each text effect again.
   Quickshell's `ScriptModel` can keep the pieces that stay, but then a text effect no longer plays again after such a step, which the user can see.

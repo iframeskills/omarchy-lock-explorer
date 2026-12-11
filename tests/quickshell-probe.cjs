@@ -77,11 +77,17 @@ const offscreenExplorer = [
 
 const bareCommons = Object.fromEntries(["Style", "Color", "Settings"].map((name) => [name, "pragma Singleton\nimport QtQml\nQtObject {}\n"]));
 
-function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, scale = 1 } = {}) {
+function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, files = {}, scale = 1 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-explorer-probe-"));
   const shell = path.join(dir, "shell");
-  copyPlugin(path.join(shell, "app"), edits);
+  try {
+    copyPlugin(path.join(shell, "app"), edits);
+  } catch (error) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
   fs.writeFileSync(path.join(shell, "app", "Probe.qml"), probe);
+  for (const [name, source] of Object.entries(files)) fs.writeFileSync(path.join(shell, "app", name), source);
   fs.writeFileSync(path.join(shell, "shell.qml"), 'import Quickshell\nimport "app"\nShellRoot { Probe {} }\n');
   fs.mkdirSync(path.join(shell, "Commons"));
   for (const [name, source] of Object.entries(commons)) fs.writeFileSync(path.join(shell, "Commons", `${name}.qml`), source);
@@ -99,10 +105,10 @@ function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, scale 
   delete env.WAYLAND_DISPLAY;
   delete env.DISPLAY;
   return new Promise((resolve, reject) => {
-    const child = spawn("quickshell", ["-p", path.join(shell, "shell.qml")], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("timeout", ["--kill-after=1", "30", "quickshell", "-p", path.join(shell, "shell.qml")], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const killGroup = () => { try { process.kill(-child.pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; } };
     let output = "";
     let result = null;
-    const timer = setTimeout(() => child.kill("SIGKILL"), 30000);
     const read = (chunk) => {
       output += chunk;
       const match = /RESULT (\{.*\})/.exec(output);
@@ -113,8 +119,8 @@ function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, scale 
     };
     child.stdout.on("data", read);
     child.stderr.on("data", read);
+    child.on("exit", killGroup);
     child.on("close", () => {
-      clearTimeout(timer);
       fs.rmSync(dir, { recursive: true, force: true });
       if (result) resolve(result);
       else reject(new Error(`quickshell printed no result:\n${output.slice(-2000)}`));
