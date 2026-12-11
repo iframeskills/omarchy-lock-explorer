@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -71,7 +72,8 @@ BorderSurface {
   // Row previews start one after another from the top of the list, the way
   // the grid's do, instead of every lock screen building at once.
   property int slots: 0
-  readonly property int topRow: Math.max(0, Math.floor(list.contentY / rowHeight))
+  readonly property real scrolled: list.contentY - list.originY
+  readonly property int topRow: Math.max(0, Math.floor(scrolled / rowHeight))
   onTopRowChanged: slots = 0
   onShownChanged: if (shown) slots = 0
   Timer {
@@ -414,7 +416,11 @@ BorderSurface {
       anchors.left: parent.left
       anchors.right: parent.right
       clip: true
-      model: side.explorer.designs
+      model: ScriptModel {
+        objectProp: "id"
+        values: side.explorer.designs
+        onValuesChanged: list.positionViewAtBeginning()
+      }
       cacheBuffer: side.rowHeight * 2
       boundsBehavior: Flickable.StopAtBounds
       flickDeceleration: 4000
@@ -590,8 +596,8 @@ BorderSurface {
       acceptedButtons: Qt.NoButton
       onWheel: function(wheel) {
         var dy = wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : wheel.angleDelta.y * 1.2
-        var next = list.contentY - dy
-        list.contentY = Math.max(0, Math.min(Math.max(0, list.contentHeight - list.height), next))
+        var next = side.scrolled - dy
+        list.contentY = list.originY + Math.max(0, Math.min(Math.max(0, list.contentHeight - list.height), next))
       }
     }
 
@@ -609,7 +615,7 @@ BorderSurface {
         radius: 2
         color: Qt.rgba(side.fg.r, side.fg.g, side.fg.b, 0.35)
         height: Math.max(24, parent.height * list.height / Math.max(1, list.contentHeight))
-        y: (parent.height - height) * (list.contentY / Math.max(1, list.contentHeight - list.height))
+        y: (parent.height - height) * (side.scrolled / Math.max(1, list.contentHeight - list.height))
       }
     }
 

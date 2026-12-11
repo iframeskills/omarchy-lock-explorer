@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import "Designs.js" as Designs
@@ -15,7 +16,14 @@ GridView {
   anchors.rightMargin: root.card.contentRightInset + root.rightPanelW + Style.space(20)
   anchors.bottomMargin: Style.space(8)
   clip: true
-  model: root.designs
+  model: ScriptModel {
+    objectProp: "id"
+    values: root.designs
+    onValuesChanged: {
+      grid.positionViewAtBeginning()
+      grid.contentY = grid.originY - grid.topMargin
+    }
+  }
   cellWidth: root.cellWidth
   cellHeight: root.thumbHeight + root.captionHeight + root.gap
   topMargin: Style.space(4)

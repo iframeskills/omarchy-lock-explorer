@@ -173,7 +173,7 @@ describe("the designer and the settings pages", { concurrency: true, skip: quick
   });
 
   const quickPictures = [["id: grabTimer; interval: 1200;", "id: grabTimer; interval: 60;"], ["id: regrabTimer; interval: 3500;", "id: regrabTimer; interval: 60;"],
-    ["id: settleTimer; interval: 6000;", "id: settleTimer; interval: 600;"]].map(([from, to]) => ["ExplorerGrid.qml", from, to]);
+    ["id: settleTimer; interval: 6000;", "id: settleTimer; interval: 2000;"]].map(([from, to]) => ["ExplorerGrid.qml", from, to]);
   const scrolledGrid = `
     { run: function() {
       seen.cells = function() {

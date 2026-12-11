@@ -771,6 +771,62 @@ The test gave each design 60 ms to take the keyboard, and it failed once in `mak
 It now waits until the design has the keyboard, at most 6 s.
 The part that makes sure that a design does not take the keyboard still looks after 60 ms.
 
+## 32. A search keeps the previews that stay on screen
+
+| Measure, for the word `clock` typed at 4 letters per second | Before | After |
+|---|---|---|
+| Lock designs built in the list of the side panel | 33 | 9 |
+| Lock designs built in the grid of the full explorer | 44 | 13 |
+| Processor time while typing, side panel | 265 ms | 140 ms |
+| Processor time while typing, full explorer | 393 ms | 313 ms |
+| Time in which the 5 letters block the window in total, side panel | 357 ms | 206 ms |
+| The same, full explorer | 212 ms | 113 ms |
+| Processor time until 2.5 s after the last letter, full explorer | 1102 ms | 1053 ms |
+| Tests of the previews in the two lists | 0 | 6 |
+
+The numbers are the median of 5 offscreen runs of each version in turn, on a machine with a load from 50 to 80.
+The times are about 2 to 3 times higher there than on a quieter machine, and their ranges overlap.
+The last time in the table is within the noise, because the animations of the previews cause most of it.
+The counts of builds are the proof.
+On a quieter machine the old version built 33 and 45 designs in every run, and the new version 9 and 13.
+
+Each letter gave the two lists a new array, and Qt then threw all rows away and built them again.
+Most designs that were on screen also match the longer word, so the same lock designs were built again for each letter.
+The lists now get a `ScriptModel` of Quickshell, which compares the designs by their `id`.
+A row whose design still matches stays, with its preview.
+The same holds for a star that is added or removed and for a change of the user's own designs.
+
+Two things look different to a sharp eye.
+A preview that stays no longer goes blank for a moment after each letter, and its animation goes on and does not start again.
+
+A list with such a model keeps its scroll position, and the lists went to the top after each change.
+They still do, because they now ask for it.
+The position, the selected design and all rows on screen were compared between the two versions after 33 steps in both views, and nothing differed.
+In the side panel the list can now start at a position other than 0.
+The wheel, the scroll bar and the order of the previews now count from that start.
+
+`tests/list-previews.test.cjs` fails when a letter builds a design that was already on screen.
+It also covers the start at the top, all previews on screen and the wheel after 8 kinds of change, and the new name of a design that keeps its place.
+The two search tests fail on the old version, and the other four pass on both.
+Five deliberate regressions each failed a test: no return to the top (in both lists), no gap above the grid, and a wheel and a preview order that count from 0.
+A separate check gave such a model 1500 random lists, also with the same `id` twice, and every list came out right.
+No test was removed.
+
+## 33. Two tests of the preview pictures no longer fail on a busy machine
+
+| Measure | Before | After |
+|---|---|---|
+| Failures in 144 test runs, 48 at a time, at a load of about 180 | 11 | 0 |
+
+One of them failed in `make test` during the work on change 32.
+The version before change 32 failed 8 of 144 runs, so that change did not cause it.
+
+The tests make the timers of a preview short.
+The picture was due after 60 ms, and the preview came to rest after 600 ms.
+When the machine stood still for that long, the preview rested before its picture was taken, and then no picture came.
+The tests now let a preview rest after 2 s.
+In the product these times are 1.2 s and 6 s, and they did not change.
+
 ## Open measurements
 
 - The full explorer opens on the wrong design when some designs are in use, and this is a defect, not a speed cost.
