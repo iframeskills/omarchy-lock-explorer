@@ -105,6 +105,20 @@ describe("the explorer opens", { concurrency: true, skip: quickshellSkip }, () =
       assert.deepEqual(await afterKeys({ design: "analog", tab, keys: ["Escape", "Escape"] }), { pressed: ["animation analog", "closed"] });
     });
 
+  for (const [page, open, back] of [["settings", "U", "U"], ["boot", "B", "B"], ["settings", "U", "Escape"], ["boot", "B", "Escape"]])
+    test(`and goes to the design in use with ${open} then ${back}, also when another design was selected on another tab`, async () => {
+      const { pressed } = await afterKeys({ design: "analog", tab: "styling", keys: ["End", open, back] });
+      assert.match(pressed[0], /^styling /);
+      assert.deepEqual(pressed.slice(1), [`${page} analog`, "animation analog"]);
+    });
+
+  for (const [design, tab] of [["zen", "styling"], ["analog", "animation"]])
+    for (const [page, open] of [["settings", "U"], ["boot", "B"]])
+      test(`as the side panel on a starred ${design}, and keeps it through ${page} and back`, async () => {
+        const { pressed } = await afterKeys({ design, view: "panel", favorites: [design], keys: [open, "Escape"] });
+        assert.deepEqual(pressed, [`${page} ${design}`, `${tab} ${design}`]);
+      });
+
   for (const [width, height] of [[1920, 1080], [2560, 1440], [3840, 2160], [1440, 2560]])
     test(`with a preview in every card on a screen of ${width} x ${height}`, async () => {
       const size = ["ExplorerWindow.qml", "implicitWidth: 1920\n  implicitHeight: 1080\n", `implicitWidth: ${width}\n  implicitHeight: ${height}\n`];

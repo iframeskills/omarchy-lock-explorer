@@ -364,7 +364,7 @@ PanelWindow {
         anchors.centerIn: parent
         spacing: Style.space(18)
         Text {
-          text: (root.selectedIndex + 1) + "/" + root.designs.length + "   " + (root.selectedDesign ? root.selectedDesign.name : "")
+          text: (root.gridTab ? (root.selectedIndex + 1) + "/" + root.designs.length + "   " : "") + (root.selectedDesign ? root.selectedDesign.name : "")
           textFormat: Text.PlainText
           color: root.foreground
           font.family: root.fontFamily

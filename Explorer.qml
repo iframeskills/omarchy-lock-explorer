@@ -373,14 +373,16 @@ Item {
     var r = service ? service.designsRevision : 0
     var words = searchText.trim().toLowerCase().split(/\s+/).filter(function(w) { return w.length > 0 })
     if (words.length > 0) return Designs.all(root.userDesigns).filter(function(d) { return root.matchesSearch(d, words) })
+    if (mainTab === "animation") return Designs.animations(root.userDesigns)
+    if (mainTab === "seasonal") return Designs.seasonal(root.userDesigns)
     if (mainTab === "favorites") return favoriteDesigns()
-    var lists = { styling: Designs.stylings, animation: Designs.animations, seasonal: Designs.seasonal }
-    return (lists[mainTab] || lists[homeTab])(root.userDesigns)
+    return Designs.stylings(root.userDesigns)
   }
   readonly property string pluginId: manifest && manifest.id ? String(manifest.id) : "io.github.sirjul1337.lock-explorer"
   readonly property string activeDesignId: service ? service.designId
     : String(localSettings.entry.design || Designs.DEFAULT_ID)
-  readonly property var selectedDesign: designs.length > 0 ? designs[Math.max(0, Math.min(selectedIndex, designs.length - 1))] : null
+  readonly property var selectedDesign: !gridTab ? Designs.resolve(activeDesignId, userDesigns)
+    : designs.length > 0 ? designs[Math.max(0, Math.min(selectedIndex, designs.length - 1))] : null
   readonly property string avatarUrl: service ? service.avatarUrl : ""
   // Top level view: the design grid, or one of the settings pages.
   property string mainTab: "styling"
@@ -391,8 +393,14 @@ Item {
     refocus()
   }
 
+  function returnHome() {
+    mainTab = homeTab
+    selectById(activeDesignId)
+  }
+
   function toggleSettings(tab) {
-    mainTab = mainTab === tab ? homeTab : tab
+    if (mainTab === tab) returnHome()
+    else mainTab = tab
   }
 
   function handleEscape() {
@@ -409,7 +417,7 @@ Item {
     if (fullPreview) { fullPreview = false; return }
     if (sideView && tourStep >= 0) { endTour(); return }
     if (sideView) { dismiss(); return }
-    if (!gridTab) { mainTab = homeTab; refocus(); return }
+    if (!gridTab) { returnHome(); refocus(); return }
     dismiss()
   }
 
