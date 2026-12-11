@@ -675,12 +675,14 @@ Item {
 
   function openDesigner(design) {
     if (!design || !design.path) return
+    var pathBefore = root.designerView ? root.designerView.path : ""
     root.designingDesign = design
     root.designing = true
     root.editing = false
     root.fullPreview = false
     // Re-read it: the same design may have been edited as code in between.
-    Qt.callLater(function() { if (root.designerView) root.designerView.load() })
+    // A new path is read by the designer itself.
+    Qt.callLater(function() { if (root.designerView && root.designerView.path === pathBefore) root.designerView.load() })
     // And hand it the keyboard once the card is really up. Asking on the same
     // tick does not stick — the shortcuts then stay dead until the first click
     // lands inside the designer.

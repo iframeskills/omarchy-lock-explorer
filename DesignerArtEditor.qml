@@ -72,21 +72,44 @@ Rectangle {
         y: 1
         width: designer.artCols * gridBox.cell
         height: designer.artRows * gridBox.cellH
+        readonly property color edge: Qt.rgba(designer.foreground.r, designer.foreground.g, designer.foreground.b, 0.08)
+
+        ListModel { id: rowModel }
+        ListModel { id: columnModel }
+        readonly property int rows: designer.artRows
+        readonly property int cols: designer.artCols
+        onRowsChanged: fit(rowModel, rows)
+        onColsChanged: fit(columnModel, cols)
+        Component.onCompleted: { fit(columnModel, cols); fit(rowModel, rows) }
+        function fit(model, count) {
+          if (model.count > count) model.remove(count, model.count - count)
+          var missing = []
+          for (var i = model.count; i < count; i++) missing.push({ at: i })
+          if (missing.length > 0) model.append(missing)
+        }
 
         Repeater {
-          model: designer.artRows * designer.artCols
+          model: rowModel
 
-          Rectangle {
+          Item {
+            id: artRow
             required property int index
-            readonly property int row: Math.floor(index / Math.max(1, designer.artCols))
-            readonly property int col: index % Math.max(1, designer.artCols)
-            x: col * gridBox.cell
-            y: row * gridBox.cellH
-            width: gridBox.cell
-            height: gridBox.cellH
-            color: designer.artGrid[row] && designer.artGrid[row][col] ? designer.accent : "transparent"
-            border.width: gridBox.cell >= 8 ? 1 : 0
-            border.color: Qt.rgba(designer.foreground.r, designer.foreground.g, designer.foreground.b, 0.08)
+            readonly property var line: designer.artGrid[index]
+            y: index * gridBox.cellH
+
+            Repeater {
+              model: columnModel
+
+              Rectangle {
+                required property int index
+                x: index * gridBox.cell
+                width: gridBox.cell
+                height: gridBox.cellH
+                color: artRow.line && artRow.line[index] ? designer.accent : "transparent"
+                border.width: gridBox.cell >= 8 ? 1 : 0
+                border.color: cells.edge
+              }
+            }
           }
         }
 

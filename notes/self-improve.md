@@ -516,8 +516,62 @@ It also covers behaviour that worked but had no test.
 A broken design gives way to `Classic`, and a design that breaks while the screen is locked keeps the typed text and comes back after a repair.
 Five deliberate regressions each made at least one of these tests fail.
 
+## 22. A resize of a drawing builds only the new cells
+
+| Processor time on the thread that also handles the keys, median of 7 alternating offscreen runs | Before | After |
+|---|---|---|
+| Open the drawing editor with a drawing of 92 x 46 cells, until the second frame | 262 ms | 109 ms |
+| `Wider`, from 92 x 46 to 96 x 46 cells | 159 ms | 34 ms |
+| `Taller`, from 96 x 46 to 96 x 48 cells | 217 ms | 69 ms |
+| `Narrower`, from 96 x 48 to 92 x 48 cells | 155 ms | 32 ms |
+| One cell of a stroke with the mouse in 96 x 48 cells | 20 ms | 4 ms |
+| `Wider` in a drawing of the default size | 68 ms | 15 ms |
+
+The machine had a load above 100 during these runs, so the numbers are processor time, and they are about twice as high as on a quiet machine.
+
+The grid of the drawing editor had one list of cells, and a new size built all of them again.
+It now has a list of rows and a list of columns, and a new size adds or removes only the cells that differ.
+One drawn cell made all 4608 cells look at the drawing again, and now only the cells of its row do.
+The picture is the same as before in 33 pictures of 11 steps at scales 1, 1.25 and 1.5.
+No test was removed.
+
+`tests/designer.test.cjs` is the ratchet.
+It fails when `Wider` or `Taller` builds more than 5% above the number of new cells, when one drawn cell makes more than one row look again, or when a step takes 100 ms in each of five tries.
+Three deliberate regressions each made this test fail.
+
+## 23. A file is read once, and a lock design of the user is built once
+
+| Measure | Before | After |
+|---|---|---|
+| Times that a lock reads and builds a design of the user | 2 | 1 |
+| Processor time of the main thread in the first second of such a lock, median of 7 alternating runs | 51 ms | 42 ms |
+| Letters of `abcd`, typed as soon as the design shows, that reach the password | 3 | 4 |
+| Times that the designer reads and builds a layout when it opens | 2 | 1 |
+
+`CappedFile` started a read when it got its path and a second one when it was complete.
+The second read then built the design of the user again, and a key that came in that moment was lost.
+This also doubled the first read of the logo and of the weather settings in designs that use them.
+
+The explorer asked the designer to read its layout, although the designer already reads a new path itself.
+The second read replaced the layout, so it also dropped an edit that came in between.
+Now the explorer asks only when the same layout is opened again.
+No test was removed.
+
+`tests/lock-fallback.test.cjs` and `tests/designer.test.cjs` are the ratchets.
+They count the reads and the builds, and they fail on the old code.
+
+The designer had no test for its main flow, and these now cover it.
+A piece is added, moved, changed, undone, redone and saved, a mouse drag is undone in one step, and unsaved changes need a second `Escape`.
+A drawing is kept with `Enter` and dropped with `Escape`.
+A saved layout takes the password on the lock screen, also without a password piece.
+A name or an id in a layout file cannot add code to the design.
+The new file adds 11 tests and takes about 0.8 s alone.
+
 ## Open measurements
 
+- The designer builds every piece again when a piece is added, removed, restacked or undone.
+  With 43 pieces this takes about 55 ms of processor time on a busy machine and 30 ms on a quiet one, and it also starts each text effect again.
+  Quickshell's `ScriptModel` can keep the pieces that stay, but then a text effect no longer plays again after such a step, which the user can see.
 - A lock design shows fast, and this leaves nothing to win.
   In one process, the first design took 40 ms from the lock to its second frame, and each of the other built-in designs without a clip took about 12 ms, the median of 5 offscreen runs.
 - The service starts `readlink` every 5 s to see a new wallpaper, and this is not worth a change.

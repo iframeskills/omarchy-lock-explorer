@@ -4,13 +4,16 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { after, before, describe, test } = require("node:test");
+const { loadLibrary } = require("./js-library.cjs");
 const { quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
 
 const root = path.join(__dirname, "..");
 const refuse = "#!/bin/sh\nexit 1\n";
 const offline = { commons: themedCommons, tools: { curl: refuse, ttfx: refuse } };
 const template = fs.readFileSync(path.join(root, "extras", "lock-designs", "MyDesign.qml"), "utf8");
-const pluginImport = "../plugins/io.github.sirjul1337.lock-explorer/designs";
+const pluginId = "io.github.sirjul1337.lock-explorer";
+const pluginImport = `../plugins/${pluginId}/designs`;
+const Designer = loadLibrary(path.join(root, "Designer.js"));
 const importFromCopy = ["LockHost.qml", "userFile.text()", `userFile.text().replace("${pluginImport}", Qt.resolvedUrl("designs"))`];
 const unparsable = "import QtQuick\nItem { nonsense: 1 }\n";
 
@@ -104,6 +107,32 @@ describe("a lock screen whose design does not load", { concurrency: true, skip: 
       then: function() { seen.after = shown(); seen.error = host.loadError; type("b"); enter() } },`), [importFromCopy], { ...offline, tools: { ...offline.tools, ...slowRead } });
     assert.equal(error, "");
     assert.deepEqual(rest, { before: "emergency", after: "Mine", submitted: ["ab"] });
+  });
+
+  for (const [label, name, kept] of [
+    ["", "Drawn.qml", () => true],
+    [" that has no password piece", "Bare.qml", (node) => node.kind !== "password"],
+  ])
+    test(`a design from the visual designer${label} takes the password`, async () => {
+      const doc = Designer.starterDoc("Drawn");
+      doc.nodes = doc.nodes.filter(kept);
+      const { shown, ...rest } = await runProbe(lockedWith(write(name, Designer.generate(doc, pluginId)), twoTries), [importFromCopy], offline);
+      assert.deepEqual({ shown, ...rest }, { shown: path.parse(name).name, error: "", ...bothTries });
+    });
+
+  test("a design of the user is read once and built once for a lock, and once more for an edit", async () => {
+    const design = write("Once.qml", template);
+    const edited = write("Once.edited", template.replace("DesignBase {", "DesignBase {\n  property bool edited: true")).path;
+    const reads = write("reads", "").path;
+    const countReads = { head: `#!/bin/bash\necho read >> '${reads}'\nexec /usr/bin/head "$@"\n` };
+    const { builds } = await runProbe(lockedWith(design, `
+    { ready: function() { return host.item !== null && focused() }, then: function() { run(["cp", "--", "${edited}", "${design.path}"]) } },
+    { ready: function() { return !shell.running }, then: function() { host.revision++ } },
+    { ready: function() { return host.item !== null && host.item.edited === true }, then: function() { seen.builds = host.builds } },`), [importFromCopy,
+      ["LockHost.qml", "  function rebuildUser() {", "  property int builds: 0\n  function rebuildUser() {\n    builds++"],
+    ], { ...offline, tools: { ...offline.tools, ...countReads } });
+    assert.equal(builds, 2);
+    assert.equal(fs.readFileSync(reads, "utf8"), "read\nread\n");
   });
 
   for (const [label, name, source, expected] of [
