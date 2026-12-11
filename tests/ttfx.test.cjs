@@ -40,20 +40,25 @@ test("an SGR code leaves the 24-bit foreground it sets", () => {
   assert.equal(T.sgr("38;2;1;2;3;0", null), null);
 });
 
-test("the SGR cache answers like sgr for every kind of code", () => {
+test("the chunk cache answers like parseChunk for every kind of code", () => {
   for (const code of ["38;2;1;2;3", "38;2;1;2;3", "0", "38;5;1", "1;38;2;7;7;7", "39", "38;2;9;8;7;0", "48;2;1;2;3", "30;2", "x8;2;0"])
-    for (const current of [null, "#abcdef"])
-      assert.equal(T.sgrCached(code, current), T.sgr(code, current), code + " after " + current);
+    for (const before of ["", ESC + "[38;2;171;205;239m"]) {
+      const chunk = before + "a " + ESC + "[" + code + "mb";
+      assert.deepEqual(plain(T.chunkCached(chunk)), plain(T.parseChunk(chunk)), code + " after " + before);
+    }
 });
 
-test("the SGR cache starts over once it is full", () => {
-  T.sgrCache = {};
-  T.sgrCacheSize = 0;
-  for (let i = 0; i <= 8192; i++) T.sgrCached("38;2;" + (i % 256) + ";" + (i >> 8) + ";0", null);
-  assert.equal(T.sgrCacheSize, 8193);
-  assert.equal(T.sgrCached("38;2;9;9;250", null), "#0909fa");
-  assert.equal(T.sgrCacheSize, 1);
-  assert.equal(Object.keys(T.sgrCache).length, 1);
+test("the chunk cache keeps its answers, and starts over once it is full", () => {
+  T.chunkCache = {};
+  T.chunkCacheSize = 0;
+  const first = T.chunkCached("chunk 0");
+  assert.equal(T.chunkCached("chunk 0"), first);
+  assert.equal(T.chunkCacheSize, 1);
+  for (let i = 1; i <= 8192; i++) T.chunkCached("chunk " + i);
+  assert.equal(T.chunkCacheSize, 8193);
+  assert.deepEqual(plain(T.chunkCached("one more").runs.map((run) => run.text)), ["one", "more"]);
+  assert.equal(T.chunkCacheSize, 1);
+  assert.equal(Object.keys(T.chunkCache).length, 1);
 });
 
 test("a row splits into runs at spaces and color changes", () => {

@@ -35,7 +35,12 @@ ROW_CAP = 50
 
 def node_tests(root):
     files = sorted(glob.glob(os.path.join(root, "tests", "*.test.cjs")))
-    return ["node", "--test"] + [os.path.relpath(f, root) for f in files if not f.endswith("module-contracts.test.cjs")]
+    return ["node", "--test"] + [os.path.relpath(f, root) for f in files if not starts_quickshell(f)]
+
+
+def starts_quickshell(path):
+    with open(path, encoding="utf-8") as f:
+        return "quickshell-probe.cjs" in f.read()
 
 
 SUITES = {

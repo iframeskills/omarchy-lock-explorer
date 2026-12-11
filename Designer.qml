@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -158,17 +157,31 @@ Item {
     confirmDiscard = false
   }
 
-  function applyDoc(plain) {
+  function applyDoc(plain, keepPieces) {
+    designer.selection = []
     var gone = designer.nodes
     var made = []
-    for (var i = 0; i < plain.nodes.length; i++) made.push(makeNode(plain.nodes[i]))
+    for (var i = 0; i < plain.nodes.length; i++) {
+      var kept = keepPieces ? nodeById(plain.nodes[i].id) : null
+      if (kept && kept.kind !== plain.nodes[i].kind) kept = null
+      if (kept) updateNode(kept, plain.nodes[i])
+      made.push(kept || makeNode(plain.nodes[i]))
+    }
     designer.docName = plain.name
     designer.docCorners = D.clampCorners(plain.corners)
     designer.nodes = made
-    designer.selection = []
     // Only once the canvas has let go of them.
     syncNodes()
-    for (var j = 0; j < gone.length; j++) gone[j].destroy()
+    for (var j = 0; j < gone.length; j++) if (made.indexOf(gone[j]) === -1) gone[j].destroy()
+  }
+
+  function updateNode(node, plain) {
+    node.anchor = plain.anchor
+    node.dx = plain.dx
+    node.dy = plain.dy
+    node.w = plain.w
+    node.h = plain.h
+    if (JSON.stringify(node.spec) !== JSON.stringify(plain.spec)) node.spec = plain.spec
   }
 
   function save() {
@@ -189,7 +202,10 @@ Item {
 
   // ------------------------------------------------------------- the model
 
-  function syncNodes() { stage.nodes = designer.nodes.slice() }
+  function syncNodes() {
+    stage.nodes = designer.nodes.slice()
+    stage.replayEffects()
+  }
 
   function touch() { dirty = true }
 
@@ -216,7 +232,7 @@ Item {
   function undo() {
     if (undoStack.length === 0) return
     redoStack = redoStack.concat([JSON.stringify(currentDoc())])
-    applyDoc(JSON.parse(undoStack[undoStack.length - 1]))
+    applyDoc(JSON.parse(undoStack[undoStack.length - 1]), true)
     undoStack = undoStack.slice(0, undoStack.length - 1)
     undoTag = ""
     dirty = true
@@ -225,7 +241,7 @@ Item {
   function redo() {
     if (redoStack.length === 0) return
     undoStack = undoStack.concat([JSON.stringify(currentDoc())])
-    applyDoc(JSON.parse(redoStack[redoStack.length - 1]))
+    applyDoc(JSON.parse(redoStack[redoStack.length - 1]), true)
     redoStack = redoStack.slice(0, redoStack.length - 1)
     undoTag = ""
     dirty = true
@@ -659,9 +675,6 @@ Item {
   }
 
   function focusCanvas() { keys.forceActiveFocus() }
-
-  // Where a piece ended up on screen, in the screen's own coordinates.
-  function stageRect(index) { return stage.rectOf(index) }
 
   function fileFieldPicked(picked) {
     if (pendingFileKey.length === 0 || String(picked || "").length === 0) return

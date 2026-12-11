@@ -1,5 +1,4 @@
 import QtQuick
-import qs.Commons
 import qs.Commons as Commons
 import "designs"
 import "Designer.js" as D
@@ -29,6 +28,8 @@ Item {
   y: (fill || !node || !parent) ? 0 : D.yFor(node, height, parent.height)
   width: fill && parent ? parent.width : inner.width
   height: fill && parent ? parent.height : inner.height
+
+  function replayEffect() { inner.replayEffect() }
 
   DesignerItem {
     id: inner

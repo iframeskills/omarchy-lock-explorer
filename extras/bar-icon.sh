@@ -68,6 +68,8 @@ present() {
 write_config() {
   local next
   next=$(read_config | jq -S --arg id "$id" --arg src "$widget" "$normalize | $1") || fail "could not update $config"
+  # Nothing comes out when the file could not be read or holds no JSON.
+  [[ -n $next ]] || fail "could not read $config"
   safe_dir "$config_dir"
   printf '%s\n' "$next" | put_file "$config_dir" shell.json
   # The shell keeps the config it read in memory; ask it to read again.

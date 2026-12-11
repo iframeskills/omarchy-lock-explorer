@@ -5,6 +5,17 @@
 
 omarchy_theme_dir="$HOME/.local/state/omarchy/current/theme"
 
+# With PREVIEW_ONLY=1 a generator writes its thumbnail and stops. A thumbnail
+# stays on this disk, so it is packed fast instead of small: the pixels are the
+# same and the write takes about a third of the time.
+# shellcheck disable=SC2034
+fast_png=(-define png:compression-level=1)
+preview_only() { [[ ${PREVIEW_ONLY:-0} == 1 ]]; }
+# Goes in front of the output file of every image a thumbnail is made from;
+# empty for a real theme, where the size of the files on the EFI partition counts.
+png_out=()
+if preview_only; then png_out=("${fast_png[@]}"); fi
+
 # theme_color <key> [fallback-key] -> hex without '#', empty if neither is set
 # or the value is not a plain hex color. Theme files are third-party input and
 # these values end up inside generated scripts and privileged commands, so
@@ -28,20 +39,38 @@ theme_color() {
   ' "$omarchy_theme_dir/colors.toml"
 }
 
+# layout_load <conf>: reads a boot design layout once, so that the layout_val
+# calls after it start no process. The first line of a key wins, also when its
+# value is empty. Reads at most 64 KiB of a regular file, and no link.
+layout_loaded=""
+layout_load() {
+  local LC_ALL=C text="" line name value
+  declare -gA layout_values=()
+  layout_loaded="$1"
+  [[ -f $1 && ! -L $1 ]] || return 0
+  { IFS= read -r -N 65536 text < "$1"; } 2>/dev/null || true
+  while IFS= read -r line; do
+    name=${line%%=*}
+    name=${name#"${name%%[!$' \t']*}"}; name=${name%"${name##*[!$' \t']}"}
+    [[ $name =~ ^[a-z_]+$ && -z ${layout_values[$name]+set} ]] || continue
+    value=${line#*=}
+    value=${value#"${value%%[!$' \t\r']*}"}; value=${value%"${value##*[!$' \t\r']}"}
+    layout_values[$name]=$value
+  done <<< "$text"
+}
+
 # layout_val <conf> <key> <default>: one key of a boot design layout
 # (~/.config/omarchy/boot-designs/*.conf), held to the pattern its key allows.
 # These values end up inside generated Plymouth script and lock design QML,
 # in magick arguments and in shell arithmetic, and a layout is a file anyone
 # can hand over, so anything off the pattern -- or an unknown key -- gives
 # the default instead. Nothing is escaped; nothing that would need it passes.
+# Run layout_load first in the calling shell: a $(layout_val ...) that has to
+# load the file itself loses it again with its subshell.
 layout_val() {
   local conf="$1" key="$2" default="$3" v re
-  # The first match only, from at most 64 KiB of a regular file.
-  [[ -f $conf && ! -L $conf ]] || { printf '%s' "$default"; return; }
-  v=$(head -c 65536 -- "$conf" | awk -F= -v k="$key" '
-    /^[ \t]*#/ { next }
-    { name = $1; gsub(/^[ \t]+|[ \t]+$/, "", name)
-      if (name == k) { sub(/^[^=]*=/, ""); gsub(/^[ \t\r]+|[ \t\r]+$/, ""); print; exit } }')
+  [[ -n $layout_loaded && $layout_loaded == "$conf" ]] || layout_load "$conf"
+  v=${layout_values[$key]-}
   case $key in
     logo_y | title_y | subtitle_y | entry_y | entry_x | entry_wp | entry_hp)
       re='^-?[0-9]{1,4}(\.[0-9]{1,3})?$' ;;
@@ -95,22 +124,18 @@ image_in() {
 
 # hex_floats aabbcc -> "0.667, 0.733, 0.800" (plymouth script color args)
 hex_floats() {
-  awk -v h="$1" 'BEGIN {
-    printf "%.3f, %.3f, %.3f",
-      strtonum("0x" substr(h,1,2)) / 255,
-      strtonum("0x" substr(h,3,2)) / 255,
-      strtonum("0x" substr(h,5,2)) / 255
-  }'
+  local i v out=""
+  for i in 0 2 4; do
+    # Thousandths, rounded; no channel value lies halfway between two.
+    v=$(((16#0${1:i:2} * 2000 + 255) / 510))
+    printf -v out '%s, %d.%03d' "$out" $((v / 1000)) $((v % 1000))
+  done
+  printf '%s' "${out#, }"
 }
 
 # hex_ints aabbcc -> "170,187,204" (magick rgba() args)
 hex_ints() {
-  awk -v h="$1" 'BEGIN {
-    printf "%d,%d,%d",
-      strtonum("0x" substr(h,1,2)),
-      strtonum("0x" substr(h,3,2)),
-      strtonum("0x" substr(h,5,2))
-  }'
+  printf '%d,%d,%d' $((16#0${1:0:2})) $((16#0${1:2:2})) $((16#0${1:4:2}))
 }
 
 # mix_hex <a> <b> <t> -> a blended toward b by t (0..1), e.g. dim text on bg
@@ -120,13 +145,6 @@ mix_hex() {
       v = strtonum("0x" substr(a,i,2)) * (1-t) + strtonum("0x" substr(b,i,2)) * t
       printf "%02x", int(v + 0.5)
     }
-  }'
-}
-
-# darker_hex <hex> <factor> -> Qt.darker equivalent (divide by factor)
-darker_hex() {
-  awk -v h="$1" -v f="$2" 'BEGIN {
-    for (i = 1; i <= 5; i += 2) printf "%02x", int(strtonum("0x" substr(h,i,2)) / f + 0.5)
   }'
 }
 

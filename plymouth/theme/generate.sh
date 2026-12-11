@@ -5,6 +5,7 @@
 # you want the boot screen themed but not tied to a lock design. Stages the
 # theme into the directory given as $1.
 set -euo pipefail
+# shellcheck source=plymouth/common.sh
 source "$(dirname "$(realpath "$0")")/../common.sh"
 
 staging="${1:?usage: generate.sh <staging-dir>}"
@@ -20,20 +21,32 @@ fi
 
 bg=$(theme_color background)
 fg=$(theme_color foreground)
-bg_f=$(hex_floats "$bg")
 
 # Only the images and the script: root refuses a theme with anything else.
 find "$stock_dir" -maxdepth 1 -type f -name '*.png' -exec cp -t "$staging/" {} +
+recolor() { magick "$staging/$1" -channel RGB +level-colors "#$fg","#$fg" "$staging/$1"; }
+if [[ -f $staging/entry.png ]]; then recolor entry.png; fi
+if src=$(image_in "$theme_dir/unlock.png"); then magick "${src}[0]" "${png_out[@]}" "png:$staging/logo.png"; fi
+
+# Thumbnail for the explorer's boot panel: logo over the background with the
+# entry box under it, the same composition the real splash uses.
+logo_h=$(magick identify -format '%h' "$staging/logo.png" 2>/dev/null || echo 100)
+logo_scaled=$((logo_h > 120 ? 120 : logo_h))
+magick -size 720x405 "xc:#$bg" \
+  \( "$staging/logo.png" -resize x$logo_scaled \) -gravity center -geometry +0-30 -composite \
+  \( "$staging/entry.png" -resize x26 \) -gravity center -geometry +0+60 -composite \
+  "${png_out[@]}" "$staging/preview.png"
+if preview_only; then exit 0; fi
+
+bg_f=$(hex_floats "$bg")
 cp "$stock_dir/omarchy.script" "$staging/omarchy-boot.script"
 
 sed -i "s/^Window.SetBackgroundTopColor.*/Window.SetBackgroundTopColor($bg_f);/" "$staging/omarchy-boot.script"         # sec-ok: bg_f is numeric hex_floats output
 sed -i "s/^Window.SetBackgroundBottomColor.*/Window.SetBackgroundBottomColor($bg_f);/" "$staging/omarchy-boot.script"   # sec-ok: bg_f is numeric hex_floats output
 
-for asset in bullet.png entry.png lock.png progress_bar.png; do
-  [[ -f $staging/$asset ]] && magick "$staging/$asset" -channel RGB +level-colors "#$fg","#$fg" "$staging/$asset"
+for asset in bullet.png lock.png progress_bar.png; do
+  if [[ -f $staging/$asset ]]; then recolor "$asset"; fi
 done
-
-if src=$(image_in "$theme_dir/unlock.png"); then magick "${src}[0]" "png:$staging/logo.png"; fi
 
 cat > "$staging/omarchy-boot.plymouth" <<EOF
 [Plymouth Theme]
@@ -49,12 +62,3 @@ Font=Cantarell 11
 MonospaceFont=Cantarell 11
 EOF
 echo theme > "$staging/design"
-
-# Thumbnail for the explorer's boot panel: logo over the background with the
-# entry box under it, the same composition the real splash uses.
-logo_h=$(magick identify -format '%h' "$staging/logo.png" 2>/dev/null || echo 100)
-logo_scaled=$((logo_h > 120 ? 120 : logo_h))
-magick -size 720x405 "xc:#$bg" \
-  \( "$staging/logo.png" -resize x$logo_scaled \) -gravity center -geometry +0-30 -composite \
-  \( "$staging/entry.png" -resize x26 \) -gravity center -geometry +0+60 -composite \
-  "$staging/preview.png"

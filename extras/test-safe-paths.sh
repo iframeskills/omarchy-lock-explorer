@@ -132,7 +132,11 @@ mkfifo "$root/bind/feed"
 writer_pid=$!
 exec {feed}>"$root/bind/feed"
 printf 'PAY' >&"$feed"
-sleep 0.3                      # past the descent now, blocked reading stdin
+# The temporary file appears after the descent, before stdin is read.
+deadline=$((SECONDS + 10))
+until compgen -G "$root/bind/target/.out.txt.*" >/dev/null; do
+  (( SECONDS < deadline )) || { bad "the writer never reached its target"; break; }
+done
 mv "$root/bind/target" "$root/bind/moved"
 mkdir -p "$root/bind/target"   # an impostor at the checked path
 printf 'LOAD' >&"$feed"
@@ -164,7 +168,7 @@ drop_file "$root/removal2" link.txt
   ok "safe_dir stops the caller at an unsafe directory" || bad "safe_dir stops the caller at an unsafe directory"
 [[ -z $( ( put_file "$root/link" out.txt <<<PAYLOAD; echo continued ) 2>/dev/null ) ]] &&
   ok "put_file stops the caller at a refusal" || bad "put_file stops the caller at a refusal"
-[[ $( ( PATH=/nonexistent; put_file "$root/normal/deep" out.txt <<<PAYLOAD ) 2>&1 ) == *"python3 is required"* ]] &&
+[[ $( ( PATH=/nonexistent put_file "$root/normal/deep" out.txt <<<PAYLOAD ) 2>&1 ) == *"python3 is required"* ]] &&
   ok "a missing python3 is named" || bad "a missing python3 is named"
 [[ $( ( _safe_paths_py=$root/missing.py; put_file "$root/normal/deep" out.txt <<<PAYLOAD ) 2>&1 ) == *"missing helper: $root/missing.py"* ]] &&
   ok "a missing helper is named" || bad "a missing helper is named"

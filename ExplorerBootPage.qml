@@ -1,15 +1,9 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
-import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui
 import "designs"
 import "Designs.js" as Designs
-import "Designer.js" as Layout
-import "Bridge.js" as Bridge
-import "ExplorerStrings.js" as UiText
 
 Column {
   required property var root
@@ -791,7 +785,7 @@ Column {
           }
           Rectangle {
             id: edLockRect
-            width: Math.floor((root.settingsColumn.width - Style.space(360) - Style.space(24) - Style.space(14)) / 2)
+            width: Math.floor((bootPage.width - Style.space(360) - Style.space(24) - Style.space(14)) / 2)
             height: Math.round(width * 9 / 16)
             radius: root.cornerRadius
             color: root.shade(0.3)

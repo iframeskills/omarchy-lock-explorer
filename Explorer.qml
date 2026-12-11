@@ -4,12 +4,9 @@ import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui
-import "designs"
 import "Designs.js" as Designs
 import "Designer.js" as Layout
 import "Bridge.js" as Bridge
-import "ExplorerStrings.js" as UiText
 
 Item {
   readonly property alias bootFormSaveTimer: bootFormSaveTimer
@@ -64,10 +61,8 @@ Item {
   property alias customDelayEditing: preferences.customDelayEditing
   property alias customDelayText: preferences.customDelayText
   readonly property alias blankDelayIsCustom: preferences.blankDelayIsCustom
-  readonly property alias unlockLabel: preferences.unlockLabel
   readonly property alias followHint: bootController.followHint
   readonly property alias bootOptionNames: bootController.bootOptionNames
-  readonly property alias bootTwins: bootController.bootTwins
   readonly property alias bootApplied: bootController.bootApplied
   readonly property alias bootAppliedTheme: bootController.bootAppliedTheme
   readonly property alias bootNowName: bootController.bootNowName
@@ -79,7 +74,6 @@ Item {
   readonly property alias bootPreviewsVersion: bootController.bootPreviewsVersion
   readonly property alias bootCurrentTheme: bootController.bootCurrentTheme
   property alias bootEditing: bootController.bootEditing
-  property alias bootEditorText: bootController.bootEditorText
   property alias bootFormMap: bootController.bootFormMap
   property alias bootFormRev: bootController.bootFormRev
   property alias bootEditBusy: bootController.bootEditBusy
@@ -96,7 +90,6 @@ Item {
   readonly property alias snapshotPixelHeight: bootController.snapshotPixelHeight
   readonly property alias bootSetting: bootController.bootSetting
   readonly property alias bootApplying: bootController.bootApplying
-  readonly property alias bootLabel: bootController.bootLabel
   readonly property alias bootResync: bootController.bootResync
   readonly property alias clipWallpaper: preferences.clipWallpaper
   readonly property alias clipSpeed: preferences.clipSpeed
@@ -282,6 +275,7 @@ Item {
   readonly property bool sideView: view === "panel"
   property string requestedView: ""
   property bool everOpened: false
+  property bool pagesExpected: false
   readonly property string openAs: {
     if (service && service.openAs !== undefined) return String(service.openAs)
     var saved = String(localSettings.entry.openAs || "")
@@ -363,6 +357,7 @@ Item {
   // Live previews start one after another, from the top-left of what is on
   // screen, rather than all at once and finishing in whatever order.
   property int thumbSlots: 0
+  readonly property bool previewsCoveredByDesigner: designing && background.a === 1
   readonly property int gridTopRow: root.grid.cellHeight > 0 ? Math.floor(root.grid.contentY / root.grid.cellHeight) : 0
   onGridTopRowChanged: thumbSlots = 0
   Timer {
@@ -401,7 +396,11 @@ Item {
     if (showingKeys) { showingKeys = false; return }
     if (searchText.length > 0 && gridTab) { searchText = ""; return }
     if (confirmingDelete.length > 0) { confirmingDelete = ""; return }
-    if (designing) { root.designerView.requestClose(); return }
+    if (designing) {
+      if (root.designerView) root.designerView.requestClose()
+      else root.closeDesigner()
+      return
+    }
     if (editing) { closeEditor(); return }
     if (bootEditing.length > 0) { closeBootEditor(); return }
     if (fullPreview) { fullPreview = false; return }
@@ -585,7 +584,6 @@ Item {
     // A tab asked for by name is a page of the full explorer.
     if (root.requestedTab.length > 0) asked = "full"
     root.requestedView = ""
-    root.everOpened = true
     root.view = asked
     root.category = "all"
     if (root.sideView) {
@@ -603,6 +601,8 @@ Item {
       root.selectedIndex = idx >= 0 ? idx : 0
     }
     root.requestedTab = ""
+    // After the selection, so the previews build the selected design only.
+    root.everOpened = true
     if (root.service) {
       if (typeof root.service.rescanUserDesigns === "function") root.service.rescanUserDesigns()
       if (typeof root.service.refreshBackground === "function") root.service.refreshBackground()
@@ -619,6 +619,7 @@ Item {
     onTriggered: {
       root.reveal(GridView.Center)
       root.keyCatcher.forceActiveFocus()
+      root.pagesExpected = true
     }
   }
 
@@ -675,12 +676,14 @@ Item {
 
   function openDesigner(design) {
     if (!design || !design.path) return
+    var pathBefore = root.designerView ? root.designerView.path : ""
     root.designingDesign = design
     root.designing = true
     root.editing = false
     root.fullPreview = false
     // Re-read it: the same design may have been edited as code in between.
-    Qt.callLater(function() { root.designerView.load() })
+    // A new path is read by the designer itself.
+    Qt.callLater(function() { if (root.designerView && root.designerView.path === pathBefore) root.designerView.load() })
     // And hand it the keyboard once the card is really up. Asking on the same
     // tick does not stick — the shortcuts then stay dead until the first click
     // lands inside the designer.
@@ -691,7 +694,7 @@ Item {
     id: designerFocusTimer
     interval: 150
     repeat: false
-    onTriggered: if (root.designing) root.designerView.focusCanvas()
+    onTriggered: if (root.designing && root.designerView) root.designerView.focusCanvas()
   }
 
   function closeDesigner() {
@@ -716,7 +719,7 @@ Item {
     root.editingDesign = design
     root.editing = true
     root.fullPreview = false
-    Qt.callLater(function() { root.editorView.focusCode() })
+    Qt.callLater(function() { if (root.editorView) root.editorView.focusCode() })
   }
 
   function closeEditor() {
@@ -756,7 +759,7 @@ Item {
       })
     }
     function onImagePicked(path) {
-      root.designerView.fileFieldPicked(path)
+      if (root.designerView) root.designerView.fileFieldPicked(path)
     }
     function onClipDesignAdded(id) {
       root.mainTab = "animation"

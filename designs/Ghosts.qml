@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Effects
 import qs.Commons
-import qs.Commons as Commons
 
 // Ghosts: the wallpaper gone cold and dim, and a handful of sheet ghosts
 // drifting over it with their eyes on the password field. Every key makes
@@ -24,9 +23,16 @@ DesignBase {
   property real boo: 0        // 0..1, the BOO fading out
   readonly property int lit: passwordText.length
   readonly property int maxLittle: 20
+  readonly property int swayX: 26
+  readonly property int swayY: 18
+  readonly property int bobHeight: 22
   property real fright: 0     // 0..1, red eyes
   property real elapsed: 0
   property real lastTick: 0
+
+  // Monitor scales are multiples of 1/120, so these edges never blur.
+  function wholePixelsBelow(at) { return Math.floor(at / 120) * 120 }
+  function wholePixelsAbove(at) { return Math.ceil(at / 120) * 120 }
 
   function rng(seed) {
     var s = seed >>> 0
@@ -92,77 +98,117 @@ DesignBase {
     onPositionChanged: lock.wakeRequested()
   }
 
-  Canvas {
+  // Each ghost paints only the patch of screen that it drifts over, because
+  // the cost of a paint is the size of its canvas. A scare moves the patch.
+  Item {
     id: haunt
     anchors.fill: parent
-    renderStrategy: Canvas.Cooperative
+    clip: true
 
-    function ghost(ctx, x, y, s, g, lookX, lookY) {
-      var w = s, h = s * 1.3
-      ctx.save()
-      ctx.translate(x, y)
-      // A soft glow behind the sheet. A gradient, not a canvas shadow: the
-      // shadow is a software blur per fill and starves the shell at 30 fps.
-      var halo = ctx.createRadialGradient(0, h * 0.25, s * 0.2, 0, h * 0.25, s * 1.1)
-      halo.addColorStop(0, lock.withAlpha(lock.moon, 0.45))
-      halo.addColorStop(0.6, lock.withAlpha(lock.moon, 0.12))
-      halo.addColorStop(1, lock.withAlpha(lock.moon, 0))
-      ctx.fillStyle = halo
-      ctx.fillRect(-s * 1.2, -s * 0.9, s * 2.4, s * 2.6)
-      // The sheet: a round head, straight sides, a scalloped hem.
-      ctx.beginPath()
-      ctx.moveTo(-w / 2, 0)
-      ctx.arc(0, 0, w / 2, Math.PI, 0)
-      ctx.lineTo(w / 2, h * 0.55)
-      var folds = 4
-      for (var i = 0; i < folds; i++) {
-        var x0 = w / 2 - (i + 1) * (w / folds)
-        var xm = x0 + w / folds / 2
-        ctx.quadraticCurveTo(xm, h * 0.55 + (i % 2 === 0 ? s * 0.22 : -s * 0.05), x0, h * 0.55)
-      }
-      ctx.closePath()
-      ctx.fillStyle = lock.withAlpha(lock.sheet, 0.88)
-      ctx.fill()
-      // Eyes, looking at the field; wide when nudged, red when frightened.
-      var ex = s * 0.17, ey = -s * 0.02
-      var er = s * 0.085 * (1 + g.bob * 0.35)
-      var look = Math.atan2(lookY - y, lookX - x)
-      var px = Math.cos(look) * er * 0.4, py = Math.sin(look) * er * 0.4
-      var iris = Qt.rgba(lock.dusk.r + (lock.blood.r - lock.dusk.r) * lock.fright,
-                         lock.dusk.g + (lock.blood.g - lock.dusk.g) * lock.fright,
-                         lock.dusk.b + (lock.blood.b - lock.dusk.b) * lock.fright, 1)
-      for (var side = -1; side <= 1; side += 2) {
-        ctx.beginPath()
-        ctx.ellipse(side * ex - er, ey - er * 1.25, er * 2, er * 2.5)
-        ctx.fillStyle = iris
-        ctx.fill()
-        ctx.beginPath()
-        ctx.arc(side * ex + px, ey + py, er * 0.35, 0, 6.2832)
-        ctx.fillStyle = lock.withAlpha(lock.sheet, 0.9)
-        ctx.fill()
-      }
-      // A small round mouth while it is bobbing.
-      if (g.bob > 0.05) {
-        ctx.beginPath()
-        ctx.ellipse(-s * 0.06, s * 0.16, s * 0.12, s * 0.16 * g.bob)
-        ctx.fillStyle = iris
-        ctx.fill()
-      }
-      ctx.restore()
-    }
+    Repeater {
+      id: sheets
+      model: lock.ghosts.length
 
-    onPaint: {
-      var ctx = getContext("2d")
-      ctx.reset()
-      ctx.clearRect(0, 0, width, height)
-      var at = fieldAnchor.mapToItem(lock, 0, 0)
-      var lookX = at.x + fieldAnchor.width / 2, lookY = at.y + fieldAnchor.height / 2
-      var g = lock.ghosts
-      for (var i = 0; i < g.length; i++) {
-        var o = g[i]
-        var x = o.ax * width + Math.sin(lock.elapsed * o.speed + o.phase) * 26 + o.dx
-        var y = o.ay * height + Math.cos(lock.elapsed * o.speed * 0.8 + o.phase) * 18 + o.dy - o.bob * 22
-        ghost(ctx, x, y, o.size, o, lookX, lookY)
+      Item {
+        id: ghost
+        readonly property var spook: lock.ghosts[index] || null
+        readonly property real size: spook ? spook.size : 0
+        readonly property real homeX: spook ? spook.ax * haunt.width : 0
+        readonly property real homeY: spook ? spook.ay * haunt.height : 0
+        property real driftX: 0
+        property real driftY: 0
+
+        function drift() {
+          if (!spook) return
+          driftX = Math.sin(lock.elapsed * spook.speed + spook.phase) * lock.swayX
+          driftY = Math.cos(lock.elapsed * spook.speed * 0.8 + spook.phase) * lock.swayY - spook.bob * lock.bobHeight
+          x = spook.dx
+          y = spook.dy
+          shroud.requestPaint()
+        }
+        onSpookChanged: drift()
+        Component.onCompleted: drift()
+
+        // A soft glow behind the sheet. A gradient, not a canvas shadow: the
+        // shadow is a software blur per fill and starves the shell at 30 fps.
+        Canvas {
+          x: ghost.homeX + ghost.driftX - ghost.size * 1.2
+          y: ghost.homeY + ghost.driftY - ghost.size * 0.9
+          width: Math.ceil(ghost.size * 2.4)
+          height: Math.ceil(ghost.size * 2.6)
+          renderStrategy: Canvas.Cooperative
+          onPaint: {
+            var ctx = getContext("2d")
+            ctx.reset()
+            ctx.clearRect(0, 0, width, height)
+            var s = ghost.size
+            var cx = s * 1.2, cy = s * 0.9 + s * 1.3 * 0.25
+            var halo = ctx.createRadialGradient(cx, cy, s * 0.2, cx, cy, s * 1.1)
+            halo.addColorStop(0, lock.withAlpha(lock.moon, 0.45))
+            halo.addColorStop(0.6, lock.withAlpha(lock.moon, 0.12))
+            halo.addColorStop(1, lock.withAlpha(lock.moon, 0))
+            ctx.fillStyle = halo
+            ctx.fillRect(0, 0, width, height)
+          }
+        }
+
+        Canvas {
+          id: shroud
+          x: lock.wholePixelsBelow(ghost.homeX - lock.swayX - ghost.size * 0.5 - 2)
+          y: lock.wholePixelsBelow(ghost.homeY - lock.swayY - lock.bobHeight - ghost.size * 0.5 - 2)
+          width: lock.wholePixelsAbove(ghost.homeX + lock.swayX + ghost.size * 0.5 + 2) - x
+          height: lock.wholePixelsAbove(ghost.homeY + lock.swayY + ghost.size * 0.85 + 2) - y
+          renderStrategy: Canvas.Cooperative
+          onPaint: {
+            var ctx = getContext("2d")
+            ctx.reset()
+            ctx.clearRect(0, 0, width, height)
+            if (!ghost.spook) return
+            var s = ghost.size, w = s, h = s * 1.3, bob = ghost.spook.bob
+            var cx = ghost.homeX + ghost.driftX, cy = ghost.homeY + ghost.driftY
+            ctx.translate(cx - x, cy - y)
+            // The sheet: a round head, straight sides, a scalloped hem.
+            ctx.beginPath()
+            ctx.moveTo(-w / 2, 0)
+            ctx.arc(0, 0, w / 2, Math.PI, 0)
+            ctx.lineTo(w / 2, h * 0.55)
+            var folds = 4
+            for (var i = 0; i < folds; i++) {
+              var x0 = w / 2 - (i + 1) * (w / folds)
+              var xm = x0 + w / folds / 2
+              ctx.quadraticCurveTo(xm, h * 0.55 + (i % 2 === 0 ? s * 0.22 : -s * 0.05), x0, h * 0.55)
+            }
+            ctx.closePath()
+            ctx.fillStyle = lock.withAlpha(lock.sheet, 0.88)
+            ctx.fill()
+            // Eyes, looking at the field; wide when nudged, red when frightened.
+            var at = fieldAnchor.mapToItem(lock, 0, 0)
+            var ex = s * 0.17, ey = -s * 0.02
+            var er = s * 0.085 * (1 + bob * 0.35)
+            var look = Math.atan2(at.y + fieldAnchor.height / 2 - cy - ghost.y, at.x + fieldAnchor.width / 2 - cx - ghost.x)
+            var px = Math.cos(look) * er * 0.4, py = Math.sin(look) * er * 0.4
+            var iris = Qt.rgba(lock.dusk.r + (lock.blood.r - lock.dusk.r) * lock.fright,
+                               lock.dusk.g + (lock.blood.g - lock.dusk.g) * lock.fright,
+                               lock.dusk.b + (lock.blood.b - lock.dusk.b) * lock.fright, 1)
+            for (var side = -1; side <= 1; side += 2) {
+              ctx.beginPath()
+              ctx.ellipse(side * ex - er, ey - er * 1.25, er * 2, er * 2.5)
+              ctx.fillStyle = iris
+              ctx.fill()
+              ctx.beginPath()
+              ctx.arc(side * ex + px, ey + py, er * 0.35, 0, 6.2832)
+              ctx.fillStyle = lock.withAlpha(lock.sheet, 0.9)
+              ctx.fill()
+            }
+            // A small round mouth while it is bobbing.
+            if (bob > 0.05) {
+              ctx.beginPath()
+              ctx.ellipse(-s * 0.06, s * 0.16, s * 0.12, s * 0.16 * bob)
+              ctx.fillStyle = iris
+              ctx.fill()
+            }
+          }
+        }
       }
     }
   }
@@ -193,7 +239,7 @@ DesignBase {
       }
       lock.fright = Math.max(0, lock.fright - dt * 0.35)
       lock.boo = Math.max(0, lock.boo - dt * 0.45)
-      haunt.requestPaint()
+      for (var k = 0; k < sheets.count; k++) sheets.itemAt(k).drift()
     }
   }
 

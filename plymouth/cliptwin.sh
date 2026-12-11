@@ -7,6 +7,7 @@
 #
 # Usage (from a design's generate.sh): cliptwin.sh <staging> <design-id> <clip-file>
 set -euo pipefail
+# shellcheck source=plymouth/common.sh
 source "$(dirname "$(realpath "$0")")/common.sh"
 
 staging="${1:?usage: cliptwin.sh <staging-dir> <design-id> <clip-file>}"
@@ -24,12 +25,26 @@ fi
 
 mkdir -p "$staging"
 
-bg=$(theme_color background)
+bg=$(theme_color background); bg_i=$(hex_ints "$bg")
+
+# Preview mode stops after the thumbnail: one frame instead of the whole
+# sequence, so the explorer can render its cards quickly.
+if preview_only; then
+  ffmpeg -v error -y "${clip_in[@]}" -i "$clip" -vf "scale=720:405:force_original_aspect_ratio=increase,crop=720:405" -frames:v 1 "$staging/first.ppm"
+  magick -size 220x30 xc:none -draw "fill rgba($bg_i,0.55) roundrectangle 0,0 219,29 15,15" "$staging/pill-s.png"
+  magick "$staging/first.ppm" \
+    \( -size 720x101 gradient:'#00000073-#00000000' \) -geometry +0+0 -composite \
+    \( -size 720x121 gradient:'#00000000-#00000080' \) -geometry +0+284 -composite \
+    "$staging/pill-s.png" -gravity south -geometry +0+18 -composite \
+    "${png_out[@]}" "$staging/preview.png"
+  exit 0
+fi
+
 fg=$(theme_color foreground)
 dim=$(mix_hex 888888 ffffff 0.3)
 family=$(mono_font_family)
 
-fg_f=$(hex_floats "$fg"); dim_f=$(hex_floats "$dim"); bg_i=$(hex_ints "$bg"); fg_i=$(hex_ints "$fg")
+fg_f=$(hex_floats "$fg"); dim_f=$(hex_floats "$dim"); fg_i=$(hex_ints "$fg")
 
 # Render frames at the panel's native resolution when we can see it.
 res=$(hyprctl monitors -j 2>/dev/null | python3 -c "
@@ -41,19 +56,6 @@ except Exception:
     print('1920 1080')
 " 2>/dev/null || echo "1920 1080")
 w=${res%% *}; h=${res##* }
-
-# Preview mode stops after the thumbnail: one frame instead of the whole
-# sequence, so the explorer can render its cards quickly.
-if [[ ${PREVIEW_ONLY:-0} == 1 ]]; then
-  ffmpeg -v error -y "${clip_in[@]}" -i "$clip" -vf "scale=720:405:force_original_aspect_ratio=increase,crop=720:405" -frames:v 1 "$staging/first.png"
-  magick -size 220x30 xc:none -draw "fill rgba($bg_i,0.55) roundrectangle 0,0 219,29 15,15" "$staging/pill-s.png"
-  magick "$staging/first.png" \
-    \( -size 720x101 gradient:'#00000073-#00000000' \) -geometry +0+0 -composite \
-    \( -size 720x121 gradient:'#00000000-#00000080' \) -geometry +0+284 -composite \
-    "$staging/pill-s.png" -gravity south -geometry +0+18 -composite \
-    "$staging/preview.png"
-  exit 0
-fi
 
 # Whole clip by default, capped at 72 frames: drop the frame rate for longer
 # clips rather than cutting them short. BOOT_CLIP_SECONDS trims the clip to

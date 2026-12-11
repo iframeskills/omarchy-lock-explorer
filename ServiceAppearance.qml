@@ -1,15 +1,7 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
-import Quickshell.Services.Pam
-import Quickshell.Wayland
 import qs.Commons
-import qs.Commons as Commons
 import "Designs.js" as Designs
-import "DisplayPower.js" as DisplayPower
-import "Bridge.js" as Bridge
 import "designs/Strings.js" as Strings
-import "designs" as Parts
 
 Item {
   required property var root

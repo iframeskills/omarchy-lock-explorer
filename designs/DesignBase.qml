@@ -37,7 +37,9 @@ Item {
   property bool authenticatingPassword: false
   property string failureMessage: ""
   property int failedAttempts: 0
-  property bool inputEnabled: true
+  // False until the host says so: a preview that is built in pieces would
+  // otherwise take the keyboard before the host has answered.
+  property bool inputEnabled: false
   // True from the display blanking until it is lit again: keys only wake.
   property bool inputBlocked: false
   // The layout being typed on as a short code ("DK"), empty when it could not

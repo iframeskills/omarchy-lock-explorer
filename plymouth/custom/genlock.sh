@@ -6,6 +6,7 @@
 #
 # Usage: genlock.sh <layout.conf> <name> [preview-out.png]
 set -euo pipefail
+# shellcheck source=plymouth/common.sh
 source "$(dirname "$(realpath "$0")")/../common.sh"
 # shellcheck source=extras/safe-paths.sh
 source "$(dirname "$(realpath "$0")")/../../extras/safe-paths.sh"
@@ -19,6 +20,7 @@ preview_out="${3:-}"
 
 # Every key through layout_val (common.sh): the values are written into the
 # QML below, which the shell then loads as a lock design.
+layout_load "$conf"
 val() { layout_val "$conf" "$1" "$2"; }
 
 background=$(val background theme)
@@ -188,6 +190,6 @@ if [[ $entry != none ]]; then
 fi
 pv_tmp=$(mktemp --suffix=.png)
 trap 'rm -f -- "$pv_tmp"' EXIT
-args+=( "$pv_tmp" )
+args+=( "${fast_png[@]}" "$pv_tmp" )
 "${args[@]}"
 put_file "$(dirname "$preview_out")" "$(basename "$preview_out")" < "$pv_tmp"

@@ -3,18 +3,9 @@ const { test } = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { loadLibrary } = require("./js-library.cjs");
 
 const root = path.join(__dirname, "..");
-function loadLibrary(file) {
-  let source = fs.readFileSync(file, "utf8").replace(/^\.pragma library\s*/, "");
-  const context = {};
-  source = source.replace(/^\.import "([^"]+)" as (\w+)\s*$/gm, (_, imported, name) => {
-    context[name] = loadLibrary(path.resolve(path.dirname(file), imported));
-    return "";
-  });
-  vm.runInNewContext(source, context);
-  return context;
-}
 const S = loadLibrary(path.join(root, "designs/Strings.js"));
 
 test("every language has every line", () => {

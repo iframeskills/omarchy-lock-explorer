@@ -1,15 +1,8 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
-import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui
-import "designs"
 import "Designs.js" as Designs
-import "Designer.js" as Layout
-import "Bridge.js" as Bridge
-import "ExplorerStrings.js" as UiText
 
 GridView {
   required property var root
@@ -23,7 +16,14 @@ GridView {
   anchors.rightMargin: root.card.contentRightInset + root.rightPanelW + Style.space(20)
   anchors.bottomMargin: Style.space(8)
   clip: true
-  model: root.designs
+  model: ScriptModel {
+    objectProp: "id"
+    values: root.designs
+    onValuesChanged: {
+      grid.positionViewAtBeginning()
+      grid.contentY = grid.originY - grid.topMargin
+    }
+  }
   cellWidth: root.cellWidth
   cellHeight: root.thumbHeight + root.captionHeight + root.gap
   topMargin: Style.space(4)
@@ -40,17 +40,23 @@ GridView {
     readonly property bool active: modelData.id === root.activeDesignId
     // A preview is a whole lock screen, so only the ones on screen are
     // worth drawing. The rest stay built but out of the scene graph.
-    readonly property bool inView: (y + height > root.grid.contentY - root.grid.cellHeight / 2)
+    readonly property bool inView: !root.previewsCoveredByDesigner && (y + height > root.grid.contentY - root.grid.cellHeight / 2)
       && (y < root.grid.contentY + root.grid.height + root.grid.cellHeight / 2)
     width: root.grid.cellWidth
     height: root.grid.cellHeight
+
+    readonly property bool onScreen: inView && y + root.thumbHeight > root.grid.contentY
+      && y < root.grid.contentY + root.grid.height
+    property bool settled: false
+    readonly property bool live: inView && (onScreen || !settled)
 
     // Its turn to build: see thumbSlots. Once started it stays built.
     readonly property int rank: index - root.gridTopRow * root.columns
     readonly property bool mayLoad: inView && rank < root.thumbSlots
     property bool wanted: false
-    onMayLoadChanged: if (mayLoad) wanted = true
-    Component.onCompleted: if (mayLoad) wanted = true
+    onMayLoadChanged: if (mayLoad) Qt.callLater(buildAfterScrollIsDrawn.start)
+    Component.onCompleted: if (mayLoad) Qt.callLater(buildAfterScrollIsDrawn.start)
+    Timer { id: buildAfterScrollIsDrawn; interval: 32; onTriggered: if (cell.inView) cell.wanted = true }
 
     readonly property string cachedThumb: root.thumbFor(modelData.id)
     readonly property bool designUp: thumbLoader.status === Loader.Ready && !!thumbLoader.item && !!thumbLoader.item.item
@@ -59,18 +65,22 @@ GridView {
     property bool liveShown: false
     onDesignUpChanged: {
       if (!designUp) return
+      settleAgain()
       if (cachedThumb.length === 0) liveShown = true
       else thumbnailRevealTimer.restart()
       if (cachedThumb.length === 0) grabTimer.restart()
     }
-    onCachedThumbChanged: if (cachedThumb.length === 0 && designUp) grabTimer.restart()
+    onCachedThumbChanged: if (cachedThumb.length === 0 && designUp) { settleAgain(); grabTimer.restart() }
+    onInViewChanged: if (inView && designUp && cachedThumb.length === 0) { settleAgain(); grabTimer.restart() }
+    function settleAgain() { settled = false; settleTimer.restart() }
     Timer { id: thumbnailRevealTimer; interval: 700; onTriggered: cell.liveShown = true }
     // A first picture soon, so a quick change of tab already has one,
     // and a second once slow wallpapers and intros have finished.
     Timer { id: grabTimer; interval: 1200; onTriggered: { cell.grabThumb(false); regrabTimer.restart() } }
     Timer { id: regrabTimer; interval: 3500; onTriggered: cell.grabThumb(true) }
+    Timer { id: settleTimer; interval: 6000; onTriggered: cell.settled = true }
     function grabThumb(again) {
-      if (!root.opened || !cell.inView || !thumbLoader.item || (!again && cell.cachedThumb.length > 0)) return
+      if (!root.opened || !cell.live || !thumbLoader.item || (!again && cell.cachedThumb.length > 0)) return
       var id = cell.modelData.id
       var key = root.thumbStateKey
       var dpr = Screen.devicePixelRatio || 1
@@ -105,7 +115,7 @@ GridView {
           height: root.panel.height
           scale: (frame.width - frame.border.width * 2) / root.panel.width
           transformOrigin: Item.TopLeft
-          visible: cell.inView
+          visible: cell.live
           opacity: cell.liveShown ? 1 : 0
           Behavior on opacity { NumberAnimation { duration: 180 } }
           Loader {
@@ -139,7 +149,7 @@ GridView {
               passwordText: "omarchy"
               videoPath: root.service ? root.service.videoPath : ""
               // Only the cell on screen decodes, the rest hold still.
-              videoPlaying: cell.inView
+              videoPlaying: cell.live
             }
           }
         }

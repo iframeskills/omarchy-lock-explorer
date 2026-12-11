@@ -1,15 +1,8 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Services.Pam
 import Quickshell.Wayland
-import qs.Commons
 import qs.Commons as Commons
-import "Designs.js" as Designs
-import "DisplayPower.js" as DisplayPower
-import "Bridge.js" as Bridge
-import "designs/Strings.js" as Strings
-import "designs" as Parts
 
 Item {
   required property var root
@@ -355,7 +348,8 @@ Item {
       inputUnblockTimer.interval = 3000
       inputUnblockTimer.restart()
     }
-    if (!wakeProcess.running) wakeProcess.running = true
+    if (root.inputBlocked || !wakeCooldown.running) wakeCooldown.wakeNow()
+    else wakeCooldown.askedAgain = true
     if (root.lockRequested) root.armBlankTimer()
   }
 
@@ -364,6 +358,7 @@ Item {
     root.screenBlanked = !root.displayBlankingSuppressed
     root.inputBlocked = root.screenBlanked
     inputUnblockTimer.stop()
+    wakeCooldown.stop()
     // Nothing to authenticate to while the panel is dark: drop the scan and
     // let go of the camera until it comes back.
     if (root.screenBlanked) root.stopFace()
@@ -557,6 +552,20 @@ Item {
       inputUnblockTimer.interval = root.wakeInputGrace
       inputUnblockTimer.restart()
     }
+  }
+
+  Timer {
+    id: wakeCooldown
+    interval: Math.min(1000, root.blankDelay / 2)
+    property bool askedAgain: false
+
+    function wakeNow() {
+      askedAgain = wakeProcess.running && !root.inputBlocked
+      restart()
+      if (!wakeProcess.running) wakeProcess.running = true
+    }
+
+    onTriggered: if (askedAgain) wakeNow()
   }
 
   Timer {

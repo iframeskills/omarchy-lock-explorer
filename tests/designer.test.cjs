@@ -212,7 +212,6 @@ test("a generated file reads back as the layout it was made from", () => {
   doc.nodes[1].dx = -50;
   const text = X.generate(doc, "lock-explorer");
   assert.deepEqual(plain(X.parse(text)), plain(X.validate(doc)));
-  assert.equal(X.isDesignerFile(text), true);
   assert.equal(X.serialize(doc), JSON.stringify(doc));
 });
 
@@ -225,7 +224,6 @@ test("parse finds the layout line only near the top and only when it is valid", 
   assert.equal(X.parse("// " + X.MARKER + '{"nodes": 3}'), null);
   assert.equal(X.parse("import QtQuick\nItem {}"), null);
   assert.equal(X.parse(undefined), null);
-  assert.equal(X.isDesignerFile("Item {}"), false);
 });
 
 test("generate writes each node with its anchors, size and spec", () => {

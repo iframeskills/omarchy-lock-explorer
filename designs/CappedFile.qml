@@ -56,7 +56,7 @@ Item {
   }
 
   onPathChanged: if (preload && path.length > 0) reload()
-  Component.onCompleted: if (preload && path.length > 0) reload()
+  Component.onCompleted: if (preload && path.length > 0 && !proc.running) reload()
 
   Process {
     id: proc

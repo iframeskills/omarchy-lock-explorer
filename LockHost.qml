@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Io
 import "designs"
 import "Designs.js" as Designs
 
@@ -8,6 +7,9 @@ Item {
 
   property string designId: Designs.DEFAULT_ID
   property int revision: 0
+  // A preview that nobody has looked at yet: no design is built until this is
+  // false. The lock screen never sets it.
+  property bool dormant: false
   // Service.userDesigns, the scanned ~/.config/omarchy/lock-designs.
   property var userDesigns: []
   property bool fadeIn: false
@@ -91,7 +93,7 @@ Item {
 
   readonly property var design: {
     var r = revision
-    return Designs.resolve(designId, userDesigns)
+    return dormant ? null : Designs.resolve(designId, userDesigns)
   }
   readonly property bool isUserDesign: design && design.path ? true : false
   readonly property string userLocalPath: isUserDesign ? decodeURIComponent(String(design.path).replace(/^file:\/\//, "")) : ""
@@ -332,7 +334,8 @@ Item {
     visible: !host.ready
     anchors.fill: parent
     color: "#16181c"
-    onVisibleChanged: if (visible && host.inputEnabled) emergencyInput.forceActiveFocus()
+    readonly property bool takesKeys: visible && host.inputEnabled
+    onTakesKeysChanged: if (takesKeys) Qt.callLater(host.forcePasswordFocus)
 
     Column {
       anchors.centerIn: parent
@@ -367,6 +370,7 @@ Item {
           enabled: host.inputEnabled && !host.authenticatingPassword
           typing: !host.inputBlocked
           Keys.onPressed: host.wakeRequested()
+          onActiveFocusChanged: if (!activeFocus && host.inputEnabled) Qt.callLater(host.forcePasswordFocus)
           onTextChanged: host.passwordTextEdited(text)
           onAccepted: host.submitPassword(text)
         }

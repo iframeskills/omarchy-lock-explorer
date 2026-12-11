@@ -1,15 +1,6 @@
 import QtQuick
-import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pam
-import Quickshell.Wayland
-import qs.Commons
-import qs.Commons as Commons
-import "Designs.js" as Designs
-import "DisplayPower.js" as DisplayPower
-import "Bridge.js" as Bridge
-import "designs/Strings.js" as Strings
-import "designs" as Parts
 
 Item {
   required property var root
@@ -114,16 +105,18 @@ Item {
       return
     }
 
+    passwordPromptWatch.begin()
     Qt.callLater(root.respondToPasswordPrompt)
   }
 
   function respondToPasswordPrompt() {
     if (!root.authenticatingPassword || !passwordPam.active || !passwordPam.responseRequired) return
+    passwordPromptWatch.stop()
     passwordPam.respond(root.pendingPassword)
   }
 
   function handlePasswordFailure() {
-    if (!root.lockRequested) return
+    if (!root.lockRequested || !root.authenticatingPassword) return
 
     root.authenticatingPassword = false
     root.enteredPassword = ""
@@ -212,16 +205,15 @@ Item {
     onPamMessage: root.respondToPasswordPrompt()
 
     onCompleted: function(result) {
+      passwordPromptWatch.stop()
+      if (root.lockRequested && result !== PamResult.Success) {
+        root.handlePasswordFailure()
+        return
+      }
+
       root.authenticatingPassword = false
       root.pendingPassword = ""
-
-      if (!root.lockRequested) return
-      if (result === PamResult.Success) root.finishUnlock()
-      else root.handlePasswordFailure()
-    }
-
-    onError: function(error) {
-      root.handlePasswordFailure()
+      if (root.lockRequested) root.finishUnlock()
     }
   }
 
@@ -235,11 +227,6 @@ Item {
     onCompleted: function(result) {
       root.handleFingerprintFinished(result)
     }
-
-    onError: function(error) {
-      root.fingerprintAuthenticating = false
-      if (root.lockRequested && root.fingerprintConfigured) fingerprintRetryTimer.restart()
-    }
   }
 
   PamContext {
@@ -250,10 +237,25 @@ Item {
     onCompleted: function(result) {
       root.handleFaceFinished(result)
     }
+  }
 
-    onError: function(error) {
-      root.faceAuthenticating = false
-      root.faceMissed()
+  Timer {
+    id: passwordPromptWatch
+    property int restarts: 0
+    interval: 3000 * Math.pow(2, restarts)
+
+    function begin() {
+      restarts = 0
+      restart()
+    }
+
+    onTriggered: {
+      if (!root.authenticatingPassword || !passwordPam.active || restarts >= 3) return
+      root.logEvent("password-check-hung: starting again")
+      restarts += 1
+      passwordPam.abort()
+      if (passwordPam.start()) restart()
+      else root.handlePasswordFailure()
     }
   }
 

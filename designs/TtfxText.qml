@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -98,6 +97,7 @@ Item {
 
   property string queuedEffect: ""
   property int queuedRate: 0
+  property bool replayDue: false
   property string runningEffect: ""
   property int runningRate: 0
   property real sincePaint: 1
@@ -115,11 +115,20 @@ Item {
   // `frameRate`. A running effect is cut short.
   function play(name, rate) {
     if (!active || text.length === 0) return
+    replayDue = false
     queuedEffect = name || effect
     queuedRate = rate || 0
     if (proc.running) { proc.running = false; return } // onExited starts the queued one
     start()
   }
+
+  function replay() {
+    if (!autoPlay) return
+    replayDue = true
+    Qt.callLater(playDue)
+  }
+
+  function playDue() { if (replayDue) play(effect, autoPlayRate) }
 
   function stop() {
     queuedEffect = ""
@@ -138,6 +147,7 @@ Item {
     var extra = option ? (option.effect ? option.args || [] : option) : Ttfx.effectArgs(name, palette())
     frameRows = []
     frameStarted = false
+    canvas.lastPaint = null
     proc.command = [
       "sh", "-c", "t=$1; shift; exec ttfx \"$@\" <<__TTFX_TEXT__\n$t\n__TTFX_TEXT__", "ttfx",
       text,
@@ -205,7 +215,7 @@ Item {
       var rows = fx.latestRows
       fx.latestRows = null
       if (!rows) return
-      fx.frame = rows.map(Ttfx.parseRow)
+      fx.frame = rows
       fx.gotFrame = true
       canvas.requestPaint()
     }
@@ -214,7 +224,7 @@ Item {
   // Before the first frame arrives the plain text would flash up and vanish
   // again, so it only shows once ttfx has had its chance.
   readonly property bool showPlain: !gotFrame && !proc.running && queuedEffect.length === 0
-  onShowPlainChanged: canvas.requestPaint()
+  onShowPlainChanged: canvas.repaintAll()
 
   Canvas {
     id: canvas
@@ -224,52 +234,106 @@ Item {
     // Painted on its own thread, so a busy effect does not hold up the
     // field and the rest of the lock screen.
     renderStrategy: Canvas.Threaded
-    onWidthChanged: requestPaint()
-    onHeightChanged: requestPaint()
+    onWidthChanged: repaintAll()
+    onHeightChanged: repaintAll()
+    onAvailableChanged: repaintAll()
+
+    property var lastPaint: null
+    property var inkCache: ({})
+
+    function repaintAll() {
+      lastPaint = null
+      requestPaint()
+    }
+
+    function inkOf(text) {
+      var ink = inkCache[text]
+      if (ink !== undefined) return ink
+      fineInkMetrics.text = text
+      var fine = fineInkMetrics.tightBoundingRect, scale = fineInkMetrics.finerBy
+      ink = { left: (fine.x - 1) / scale, top: (fine.y - 1) / scale, right: (fine.x + fine.width + 1) / scale, bottom: (fine.y + fine.height + 1) / scale }
+      if (text.length > 1) {
+        inkMetrics.text = text
+        var tight = inkMetrics.tightBoundingRect
+        ink.left = Math.min(ink.left, tight.x - 1)
+        ink.right = Math.max(ink.right, tight.x + tight.width + 1)
+      }
+      inkCache[text] = ink
+      return ink
+    }
+
+    function paintedPieces(layout) {
+      if (!fx.gotFrame) {
+        var plain = fx.showPlain ? Ttfx.plainFrame(fx.text, fx.canvasColumns, fx.canvasRows, fx.textColor) : []
+        return plain.map(function(runs, r) { return Ttfx.rowPieces(runs, r, layout, inkOf) })
+      }
+      var before = lastPaint
+      return fx.frame.map(function(row, r) {
+        if (before && before.frame[r] === row) return before.pieces[r]
+        return Ttfx.rowPieces(Ttfx.parseRow(row), r, layout, inkOf, before ? before.pieces[r] : null)
+      })
+    }
 
     onPaint: {
       var ctx = getContext("2d")
-      ctx.clearRect(0, 0, width, height)
-      var rows = fx.gotFrame ? fx.frame : fx.showPlain ? Ttfx.plainFrame(fx.text, fx.canvasColumns, fx.canvasRows, fx.textColor) : []
-      var cw = fx.cellWidth, ch = fx.cellHeight
-      ctx.font = fx.pixelSize + "px \"" + fx.fontFamily + "\""
-      ctx.textBaseline = "middle"
-      for (var r = 0; r < rows.length; r++) {
-        var runs = rows[r]
-        var y = r * ch
-        for (var k = 0; k < runs.length; k++) {
-          var run = runs[k]
-          var color = run.color || String(fx.textColor)
-          ctx.fillStyle = color
-          // Consecutive text cells go out as one fillText and consecutive full
-          // blocks as one rectangle; a frame of the logo is a few hundred
-          // calls instead of thousands. The cell width is measured the way the
-          // Canvas draws, so a run of text keeps to the grid.
-          var t = run.text, i = 0, n = t.length
-          while (i < n) {
-            var b = Ttfx.BLOCKS[t.charAt(i)]
-            var j = i + 1
-            if (!b) {
-              while (j < n && !Ttfx.BLOCKS[t.charAt(j)]) j++
-              ctx.fillText(t.substring(i, j), (run.col + i) * cw, y + ch / 2)
-            } else {
-              // Only whole-width blocks of the same kind merge sideways.
-              if (b[0] === 0 && b[2] === 1)
-                while (j < n && t.charAt(j) === t.charAt(i)) j++
-              var x = (run.col + i) * cw
-              var x0 = Math.floor(x + b[0] * cw), y0 = Math.floor(y + b[1] * ch)
-              // Snapped to whole pixels and grown to the next one so cells
-              // overlap instead of leaving a seam.
-              var x1 = b[0] === 0 && b[2] === 1 ? Math.ceil((run.col + j) * cw) : Math.ceil(x + (b[0] + b[2]) * cw)
-              if (b[4] !== 1) ctx.globalAlpha = b[4]
-              ctx.fillRect(x0, y0, x1 - x0, Math.ceil(y + (b[1] + b[3]) * ch) - y0)
-              if (b[4] !== 1) ctx.globalAlpha = 1
-            }
-            i = j
+      var layout = {
+        cellWidth: fx.cellWidth, cellHeight: fx.cellHeight, columns: fx.canvasColumns, rows: fx.canvasRows,
+        baseline: fx.cellHeight / 2 + lineMetrics.baselineBelowMiddle,
+        pixelRatio: Window.window && Window.window.devicePixelRatio || 1,
+        textColor: String(fx.textColor), font: fx.pixelSize + "px \"" + fx.fontFamily + "\""
+      }
+      var key = JSON.stringify(layout)
+      if (lastPaint && lastPaint.key !== key) lastPaint = null
+      if (!lastPaint) inkCache = {}
+      var pieces = paintedPieces(layout)
+      var changes = lastPaint ? Ttfx.changedCells(lastPaint.pieces, pieces, layout) : null
+      lastPaint = { key: key, frame: fx.gotFrame ? fx.frame : [], pieces: pieces }
+      if (changes && changes.areas.length === 0) return
+
+      ctx.save()
+      if (changes) {
+        ctx.beginPath()
+        for (var k = 0; k < changes.areas.length; k++) {
+          var area = changes.areas[k]
+          ctx.rect(area.x, area.y, area.width, area.height)
+        }
+        ctx.clip()
+      }
+      ctx.clearRect(0, 0, width + 1, height + 1)
+      ctx.font = layout.font
+      ctx.textBaseline = "alphabetic"
+      for (var r = 0; r < pieces.length; r++) {
+        for (var i = 0; i < pieces[r].length; i++) {
+          var piece = pieces[r][i]
+          if (changes && !Ttfx.touches(changes, piece, layout)) continue
+          ctx.fillStyle = piece.color
+          if (!piece.block) {
+            ctx.fillText(piece.text, piece.x, piece.y)
+            continue
           }
+          if (piece.alpha !== 1) ctx.globalAlpha = piece.alpha
+          ctx.fillRect(piece.x, piece.y, piece.width, piece.height)
+          if (piece.alpha !== 1) ctx.globalAlpha = 1
         }
       }
+      ctx.restore()
     }
+  }
+
+  FontMetrics {
+    id: lineMetrics
+    font: probe.font
+    readonly property int wholeAscent: Math.round(ascent)
+    readonly property int baselineBelowMiddle: wholeAscent - (wholeAscent >> 1) - Math.round(descent)
+  }
+
+  TextMetrics { id: inkMetrics; font: probe.font }
+
+  TextMetrics {
+    id: fineInkMetrics
+    readonly property int finerBy: 16
+    font.family: fx.fontFamily
+    font.pixelSize: fx.pixelSize * finerBy
   }
 
   onTextChanged: if (replayOnTextChange && (gotFrame || proc.running)) play(replayEffect)
@@ -282,7 +346,7 @@ Item {
   }
   onActiveChanged: {
     if (!active) stop()
-    else if (autoPlay) play(effect, autoPlayRate)
+    else replay()
   }
-  Component.onCompleted: if (autoPlay) Qt.callLater(play, effect, autoPlayRate)
+  Component.onCompleted: replay()
 }

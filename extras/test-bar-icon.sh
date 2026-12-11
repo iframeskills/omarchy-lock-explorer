@@ -76,7 +76,7 @@ fresh
 mkdir -p "$HOME/plug/extras"
 cp "$repo/extras/bar-icon.sh" "$repo/extras/safe-paths.sh" "$repo/extras/safe-paths.py" "$HOME/plug/extras/"
 bash "$HOME/plug/extras/bar-icon.sh" >/dev/null
-check "a plugin under HOME is named with ~" test "$(ours | jq -r '.[].source')" = "~/plug/BarWidget.qml"
+check "a plugin under HOME is named with ~" test "$(ours | jq '.[].source == "~/plug/BarWidget.qml"')" = true
 
 fresh
 mkdir -p "${config%/*}" "$root/elsewhere$n"

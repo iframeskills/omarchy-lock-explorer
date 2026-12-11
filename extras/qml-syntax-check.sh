@@ -1,10 +1,14 @@
 #!/bin/bash
 # Parse every .qml file with qmllint and fail on the ones that cannot be read
-# at all. Run locally and in CI (see .github/workflows/qml-syntax-check.yml).
+# at all, on imports that nothing in the file uses, and on aliases and members
+# that another .qml file of the repo does not have. Run by make test.
 #
-# Only syntax is checked, not the warnings qmllint is better known for. The
+# usage: qml-syntax-check.sh [FILE...]   Check only these files, named from the
+#                                        repo root. Without one, check them all.
+#
+# The other warnings qmllint is better known for are left alone. The
 # designs import Quickshell and the shell's own qs.Commons, neither of which
-# exists on a CI runner, so every file would otherwise arrive buried under
+# is on qmllint's import path, so every file would otherwise arrive buried under
 # unresolved imports and unqualified lookups. A file that will not parse is a
 # file the lock screen cannot load, and that is worth a red build on its own.
 #
@@ -22,23 +26,32 @@ for candidate in qmllint qmllint-qt6 /usr/lib/qt6/bin/qmllint /usr/lib/qt6/libex
 done
 
 if [[ -z $qmllint ]]; then
-  echo "note: qmllint not installed, skipping (CI runs it)"
+  echo "note: qmllint not installed, skipping"
   exit 0
 fi
 
-mapfile -t files < <(find . -name '*.qml' -not -path './.git/*' | sort)
+files=("$@")
+(( $# )) || mapfile -t files < <(find . -name '*.qml' -not -path './.git/*' | sort)
 if (( ${#files[@]} == 0 )); then
   echo "no QML files found"
   exit 1
 fi
 
 # --json - writes the report to stdout. qmllint exits non-zero for warnings
-# too, so the report decides, not the exit code.
-report=$("$qmllint" --json - "${files[@]}" 2>/dev/null)
+# too, so the reports decide, not the exit code.
+reports=$(mktemp -d) || exit 1
+trap 'rm -rf "$reports"' EXIT
 
-if [[ -z $report ]]; then
-  echo "FAIL: qmllint produced no report"
-  exit 1
-fi
+# With the installed shell as `qs`, qmllint can also tell when qs.Commons and
+# qs.Ui are not used. Without it, only the other imports are judged.
+mkdir "$reports/imports"
+[[ -d /usr/share/omarchy/shell ]] && ln -s /usr/share/omarchy/shell "$reports/imports/qs"
+shards=8
+for (( shard = 0; shard < shards && shard < ${#files[@]}; shard++ )); do
+  part=()
+  for (( at = shard; at < ${#files[@]}; at += shards )); do part+=("${files[at]}"); done
+  "$qmllint" --json - -I "$reports/imports" "${part[@]}" >"$reports/$shard.json" 2>/dev/null &
+done
+wait
 
-printf '%s' "$report" | python3 "$(dirname "$(realpath "$0")")/qml-syntax-report.py" "${#files[@]}"
+cat "$reports"/*.json | python3 extras/qml-syntax-report.py "${#files[@]}"

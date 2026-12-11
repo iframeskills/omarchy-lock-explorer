@@ -3,7 +3,6 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
-import "Designs.js" as Designs
 import "designs"
 
 // The side panel: the selected design drawn live on top, then search and the
@@ -73,7 +72,8 @@ BorderSurface {
   // Row previews start one after another from the top of the list, the way
   // the grid's do, instead of every lock screen building at once.
   property int slots: 0
-  readonly property int topRow: Math.max(0, Math.floor(list.contentY / rowHeight))
+  readonly property real scrolled: list.contentY - list.originY
+  readonly property int topRow: Math.max(0, Math.floor(scrolled / rowHeight))
   onTopRowChanged: slots = 0
   onShownChanged: if (shown) slots = 0
   Timer {
@@ -202,10 +202,12 @@ BorderSurface {
           scale: (previewFrame.width - 2) / side.screenWidth
           transformOrigin: Item.TopLeft
           enabled: false   // never let the preview's input steal keyboard focus
-          LockHost {
+          SelectedLockHost {
             anchors.fill: parent
-            designId: side.explorer.selectedDesign ? side.explorer.selectedDesign.id : side.explorer.activeDesignId
+            explorerUsed: side.explorer.everOpened
+            selectedId: side.explorer.selectedDesign ? side.explorer.selectedDesign.id : side.explorer.activeDesignId
             revision: side.service ? side.service.designsRevision : 0
+            userDesigns: side.explorer.userDesigns
             twelveHour: side.explorer.twelveHour
             wallpaperBlur: side.explorer.wallpaperBlurValue
             wallpaperDim: side.explorer.wallpaperDimShift
@@ -414,7 +416,11 @@ BorderSurface {
       anchors.left: parent.left
       anchors.right: parent.right
       clip: true
-      model: side.explorer.designs
+      model: ScriptModel {
+        objectProp: "id"
+        values: side.explorer.designs
+        onValuesChanged: list.positionViewAtBeginning()
+      }
       cacheBuffer: side.rowHeight * 2
       boundsBehavior: Flickable.StopAtBounds
       flickDeceleration: 4000
@@ -503,6 +509,7 @@ BorderSurface {
                 stillTextureSize: Qt.size(side.rowThumbWidth, side.rowThumbHeight)
                 designId: row.modelData.id
                 revision: side.service ? side.service.designsRevision : 0
+                userDesigns: side.explorer.userDesigns
                 twelveHour: side.explorer.twelveHour
                 wallpaperBlur: side.explorer.wallpaperBlurValue
                 wallpaperDim: side.explorer.wallpaperDimShift
@@ -589,8 +596,8 @@ BorderSurface {
       acceptedButtons: Qt.NoButton
       onWheel: function(wheel) {
         var dy = wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : wheel.angleDelta.y * 1.2
-        var next = list.contentY - dy
-        list.contentY = Math.max(0, Math.min(Math.max(0, list.contentHeight - list.height), next))
+        var next = side.scrolled - dy
+        list.contentY = list.originY + Math.max(0, Math.min(Math.max(0, list.contentHeight - list.height), next))
       }
     }
 
@@ -608,7 +615,7 @@ BorderSurface {
         radius: 2
         color: Qt.rgba(side.fg.r, side.fg.g, side.fg.b, 0.35)
         height: Math.max(24, parent.height * list.height / Math.max(1, list.contentHeight))
-        y: (parent.height - height) * (list.contentY / Math.max(1, list.contentHeight - list.height))
+        y: (parent.height - height) * (side.scrolled / Math.max(1, list.contentHeight - list.height))
       }
     }
 

@@ -1,15 +1,7 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
-import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui
-import "designs"
-import "Designs.js" as Designs
-import "Designer.js" as Layout
-import "Bridge.js" as Bridge
-import "ExplorerStrings.js" as UiText
 
 Column {
   required property var root
@@ -64,9 +56,11 @@ Column {
       scale: (parent.width - 2) / root.panel.width
       transformOrigin: Item.TopLeft
       enabled: false   // never let the preview's input steal keyboard focus
-      LockHost {
+      visible: !root.previewsCoveredByDesigner
+      SelectedLockHost {
         anchors.fill: parent
-        designId: root.selectedDesign ? root.selectedDesign.id : root.activeDesignId
+        explorerUsed: root.everOpened
+        selectedId: root.selectedDesign ? root.selectedDesign.id : root.activeDesignId
         revision: root.service ? root.service.designsRevision : 0
         userDesigns: root.userDesigns
         twelveHour: root.twelveHour

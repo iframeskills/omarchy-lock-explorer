@@ -1,15 +1,6 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
-import Quickshell.Services.Pam
 import Quickshell.Wayland
-import qs.Commons
-import qs.Commons as Commons
-import "Designs.js" as Designs
-import "DisplayPower.js" as DisplayPower
-import "Bridge.js" as Bridge
-import "designs/Strings.js" as Strings
-import "designs" as Parts
 
 Item {
   required property var root
@@ -54,47 +45,50 @@ Item {
       duration: root.unlockDuration
       active: root.previewUnlocking
 
-      LockHost {
+      Loader {
         anchors.fill: parent
-        designId: root.previewDesignId.length > 0 ? root.previewDesignId : root.designId
-        revision: root.designsRevision
-        userDesigns: root.userDesigns
-        backgroundPath: root.backgroundPath
-        backgroundVersion: root.backgroundVersion
-        avatarPath: root.avatarPath
-        avatarVersion: root.avatarVersion
-        fingerprintConfigured: root.fingerprintConfigured
-        authenticatingPassword: false
-        failureMessage: root.previewFailure
-        failedAttempts: root.previewFailure.length > 0 ? 1 : 0
-        inputEnabled: root.previewVisible && !root.previewUnlocking
-        loadBackground: root.previewVisible
-        passwordText: root.previewTyped
-        videoPath: root.videoPath
-        videoPlaying: root.previewVisible
-        faceConfigured: root.faceConfigured
-        fido2Configured: root.fido2Configured
-        unlockPlayback: root.previewClipPlaying
-        clipSpeed: root.clipSpeed
-        twelveHour: root.twelveHour
-        wallpaperBlur: root.wallpaperBlurValue
-        wallpaperDim: root.wallpaperDimShift
-        uiScale: root.uiScale
-        holdStill: root.motionReduced
-        language: root.language
-        fullName: root.accountName
-        showLayoutBadge: root.showLayoutBadge
-        showCapsBadge: root.showCapsBadge
-        allowPasswordToggle: root.allowPasswordToggle
-        showAuthIcons: root.showAuthIcons
-        batteryLow: root.batteryLow
-        batteryPercent: root.batteryPercent
-        ownerMessage: root.ownerMessage
-        // Hold the clip's last frame in the preview instead of snapping back
-        // to the start; Esc (hidePreview) resets it.
-        onUnlockFinished: {}
-        onPasswordTextEdited: function(password) { root.previewTyped = password }
-        onFaceRequested: root.retryFace()
+        asynchronous: !root.previewVisible
+        sourceComponent: LockHost {
+          designId: root.previewDesignId.length > 0 ? root.previewDesignId : root.designId
+          revision: root.designsRevision
+          userDesigns: root.userDesigns
+          backgroundPath: root.backgroundPath
+          backgroundVersion: root.backgroundVersion
+          avatarPath: root.avatarPath
+          avatarVersion: root.avatarVersion
+          fingerprintConfigured: root.fingerprintConfigured
+          authenticatingPassword: false
+          failureMessage: root.previewFailure
+          failedAttempts: root.previewFailure.length > 0 ? 1 : 0
+          inputEnabled: root.previewVisible && !root.previewUnlocking
+          loadBackground: root.previewVisible
+          passwordText: root.previewTyped
+          videoPath: root.videoPath
+          videoPlaying: root.previewVisible
+          faceConfigured: root.faceConfigured
+          fido2Configured: root.fido2Configured
+          unlockPlayback: root.previewClipPlaying
+          clipSpeed: root.clipSpeed
+          twelveHour: root.twelveHour
+          wallpaperBlur: root.wallpaperBlurValue
+          wallpaperDim: root.wallpaperDimShift
+          uiScale: root.uiScale
+          holdStill: root.motionReduced
+          language: root.language
+          fullName: root.accountName
+          showLayoutBadge: root.showLayoutBadge
+          showCapsBadge: root.showCapsBadge
+          allowPasswordToggle: root.allowPasswordToggle
+          showAuthIcons: root.showAuthIcons
+          batteryLow: root.batteryLow
+          batteryPercent: root.batteryPercent
+          ownerMessage: root.ownerMessage
+          // Hold the clip's last frame in the preview instead of snapping back
+          // to the start; Esc (hidePreview) resets it.
+          onUnlockFinished: {}
+          onPasswordTextEdited: function(password) { root.previewTyped = password }
+          onFaceRequested: root.retryFace()
+        }
       }
     }
 

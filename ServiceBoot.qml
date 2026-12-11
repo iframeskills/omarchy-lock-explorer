@@ -1,14 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Services.Pam
-import Quickshell.Wayland
-import qs.Commons
-import qs.Commons as Commons
 import "Designs.js" as Designs
-import "DisplayPower.js" as DisplayPower
-import "Bridge.js" as Bridge
-import "designs/Strings.js" as Strings
 import "designs" as Parts
 
 Item {
@@ -109,7 +102,9 @@ esac
   }
 
   function setBoot(value) {
-    var v = String(value || "").trim().toLowerCase()
+    var text = String(value || "").trim()
+    var fileNameAt = /^(video|custom):/i.test(text) ? text.indexOf(":") + 1 : text.length
+    var v = text.substring(0, fileNameAt).toLowerCase() + text.substring(fileNameAt)
     if (v !== "follow" && v !== "stock" && v !== "theme" && v !== "rotate" && v.indexOf("video:") !== 0 && v.indexOf("custom:") !== 0 && v.indexOf("snapshot:") !== 0) {
       var d = Designs.byId(v, root.userDesigns)
       if (!d || d.boot !== true) return false

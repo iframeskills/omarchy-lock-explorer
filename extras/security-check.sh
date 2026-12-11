@@ -1,6 +1,5 @@
 #!/bin/bash
-# Security lint for the repo, run locally and in CI (see
-# .github/workflows/security-check.yml). Born out of the v1.5.0 marketplace
+# Security lint for the repo, run by make test. Born out of the v1.5.0 marketplace
 # review finding: a theme color crossed the pkexec boundary unvalidated and
 # was interpolated into a root sed on limine.conf.
 #
@@ -30,11 +29,11 @@ mapfile -t qml < <(find . -name '*.qml' -not -path './.git/*' | sort)
 
 # --- shellcheck ------------------------------------------------------------
 if command -v shellcheck >/dev/null 2>&1; then
-  if ! shellcheck --severity=warning "${scripts[@]}"; then
+  if ! printf '%s\0' "${scripts[@]}" | xargs -0 -n 1 -P 8 shellcheck -x --severity=warning; then
     fail=1
   fi
 else
-  echo "note: shellcheck not installed, skipping that layer (CI runs it)"
+  echo "note: shellcheck not installed, skipping that layer"
 fi
 
 # --- injection greps -------------------------------------------------------

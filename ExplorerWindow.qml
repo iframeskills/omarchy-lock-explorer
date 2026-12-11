@@ -1,20 +1,15 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
-import "designs"
 import "Designs.js" as Designs
-import "Designer.js" as Layout
-import "Bridge.js" as Bridge
-import "ExplorerStrings.js" as UiText
 
 PanelWindow {
   readonly property alias sidePanel: sidePanel
-  readonly property alias designerView: designerView
-  readonly property alias editorView: editorView
+  readonly property alias designerView: designerPage.item
+  readonly property alias editorView: editorPage.item
   readonly property alias footer: card.footer
   readonly property alias grid: card.grid
   readonly property alias customDelayInput: card.customDelayInput
@@ -77,7 +72,7 @@ PanelWindow {
         return
       }
       // The settings pages scroll from the keyboard as well as the wheel.
-      if (!root.gridTab && root.mainTab === "settings") {
+      if (!root.gridTab && root.mainTab === "settings" && root.settingsFlick) {
         var page = root.settingsFlick.height * 0.85
         var bottom = Math.max(0, root.settingsFlick.contentHeight - root.settingsFlick.height)
         var y = root.settingsFlick.contentY
@@ -174,6 +169,7 @@ PanelWindow {
 
   BorderSurface {
     id: editorSurface
+    readonly property bool dirty: panel.editorView !== null && panel.editorView.dirty
     visible: root.editing
     width: root.cardWidth
     height: root.cardHeight
@@ -222,17 +218,17 @@ PanelWindow {
           spacing: Style.space(8)
           Rectangle {
             width: saveLabel.implicitWidth + Style.space(20); height: Style.space(30); radius: 6
-            color: editorView.dirty ? root.accent : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.08)
+            color: editorSurface.dirty ? root.accent : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.08)
             Text {
               id: saveLabel
               anchors.centerIn: parent
               text: root.tr("Save  Ctrl+S")
-              color: editorView.dirty ? Commons.Color.background : root.foreground
+              color: editorSurface.dirty ? Commons.Color.background : root.foreground
               font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
-              font.bold: editorView.dirty
+              font.bold: editorSurface.dirty
             }
-            MouseArea { anchors.fill: parent; onClicked: editorView.save() }
+            MouseArea { anchors.fill: parent; onClicked: if (panel.editorView) panel.editorView.save() }
           }
           Rectangle {
             width: useLabel2.implicitWidth + Style.space(20); height: Style.space(30); radius: 6
@@ -263,28 +259,22 @@ PanelWindow {
               font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
             }
-            MouseArea { anchors.fill: parent; onClicked: editorView.requestClose() }
+            MouseArea { anchors.fill: parent; onClicked: if (panel.editorView) panel.editorView.requestClose() }
           }
         }
       }
 
-      Editor {
-        id: editorView
+      LazyPage {
+        id: editorPage
+        root: panel.root
+        page: Qt.resolvedUrl("ExplorerEditor.qml")
+        shown: panel.root.editing
+        expected: panel.root.pagesExpected
         anchors.top: editorHeader.bottom
         anchors.topMargin: Style.space(12)
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        service: root.service
-        design: root.editing ? root.editingDesign : null
-        background: root.background
-        foreground: root.foreground
-        accent: root.accent
-        fontFamily: root.fontFamily
-        screenWidth: root.panel.width
-        screenHeight: root.panel.height
-        onCloseRequested: root.closeEditor()
-        onOpenExternalRequested: function(path) { root.openExternal(path) }
       }
     }
   }
@@ -301,30 +291,17 @@ PanelWindow {
 
     MouseArea { anchors.fill: parent; onClicked: {} }
 
-    Designer {
-      id: designerView
+    LazyPage {
+      id: designerPage
+      root: panel.root
+      page: Qt.resolvedUrl("ExplorerDesigner.qml")
+      shown: panel.root.designing
+      expected: panel.root.pagesExpected
       anchors.fill: parent
       anchors.topMargin: designerCard.contentTopInset + root.contentMargin
       anchors.bottomMargin: designerCard.contentBottomInset + root.contentMargin
       anchors.leftMargin: designerCard.contentLeftInset + root.contentMargin
       anchors.rightMargin: designerCard.contentRightInset + root.contentMargin
-      service: root.service
-      design: root.designing ? root.designingDesign : null
-      pluginId: root.pluginId
-      background: root.background
-      foreground: root.foreground
-      accent: root.accent
-      fontFamily: root.fontFamily
-      screenWidth: root.panel.width
-      screenHeight: root.panel.height
-      onCloseRequested: root.closeDesigner()
-      onUseRequested: if (root.designingDesign) root.useDesign(root.designingDesign.id, false)
-      onPickFileRequested: root.pickDesignerImage()
-      onOpenCodeRequested: function(path) {
-        // Straight from the canvas into the code, on the same file.
-        root.designing = false
-        root.openEditor(root.designingDesign)
-      }
     }
   }
 
@@ -343,9 +320,10 @@ PanelWindow {
     anchors.fill: parent
     visible: root.fullPreview
 
-    LockHost {
+    SelectedLockHost {
       anchors.fill: parent
-      designId: root.selectedDesign ? root.selectedDesign.id : Designs.DEFAULT_ID
+      explorerUsed: root.everOpened
+      selectedId: root.selectedDesign ? root.selectedDesign.id : Designs.DEFAULT_ID
       revision: root.service ? root.service.designsRevision : 0
       userDesigns: root.userDesigns
       twelveHour: root.twelveHour

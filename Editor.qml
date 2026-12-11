@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -27,8 +26,13 @@ Item {
   readonly property color muted: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.55)
   property bool dirty: false
   property bool loadingText: false
+  // The path whose text is in the code pane. It follows `path` once the file
+  // was read, and nothing is built from or saved to a file before that.
+  property string shownPath: ""
+  property bool unreadable: false
   property bool confirmDiscard: false
   property string status: ""
+  readonly property string previewError: preview.item ? preview.item.loadError : ""
 
   signal closeRequested()
   signal openExternalRequested(string path)
@@ -44,7 +48,7 @@ Item {
   }
 
   function save() {
-    if (path.length === 0) return
+    if (path.length === 0 || shownPath !== path || unreadable) return
     file.setText(code.text)
     dirty = false
     confirmDiscard = false
@@ -60,7 +64,11 @@ Item {
     closeRequested()
   }
 
-  onPathChanged: if (path.length > 0) load()
+  onPathChanged: {
+    shownPath = ""
+    unreadable = false
+    if (path.length > 0) load()
+  }
 
   // Reads go through CappedFile (a plain file, a link to one is fine, at most
   // 1 MiB). The FileView writes, and watches for changes made elsewhere, but
@@ -75,10 +83,26 @@ Item {
       if (editor.dirty) return
       editor.loadingText = true
       var t = reader.text()
-      if (code.text !== t) code.text = t
+      var changed = code.text !== t
+      if (changed) code.text = t
       editor.loadingText = false
-      if (editor.service && typeof editor.service.reloadDesigns === "function") editor.service.reloadDesigns()
+      if (changed || editor.shownPath !== editor.path) editor.reloadDesigns()
+      editor.unreadable = false
+      editor.shownPath = editor.path
     }
+    onLoadFailed: {
+      if (editor.shownPath === editor.path) return
+      editor.loadingText = true
+      code.text = ""
+      editor.loadingText = false
+      editor.unreadable = true
+      editor.status = editor.tr("Cannot read %1").arg(editor.path)
+      editor.shownPath = editor.path
+    }
+  }
+
+  function reloadDesigns() {
+    if (editor.service && typeof editor.service.reloadDesigns === "function") editor.service.reloadDesigns()
   }
 
   FileView {
@@ -90,7 +114,7 @@ Item {
     printErrors: false
     onSaved: {
       editor.status = editor.tr("Saved %1").arg(Qt.formatTime(new Date(), "HH:mm:ss"))
-      if (editor.service && typeof editor.service.reloadDesigns === "function") editor.service.reloadDesigns()
+      editor.reloadDesigns()
     }
     onSaveFailed: function(error) { editor.status = editor.tr("Save failed: %1").arg(error) }
     onFileChanged: reader.reload()
@@ -211,24 +235,27 @@ Item {
             height: editor.screenHeight
             scale: (previewFrame.width - 2) / editor.screenWidth
             transformOrigin: Item.TopLeft
-            LockHost {
+            Loader {
               id: preview
               anchors.fill: parent
-              designId: editor.design ? editor.design.id : ""
-              revision: editor.service ? editor.service.designsRevision : 0
-              userDesigns: editor.service && editor.service.userDesigns ? editor.service.userDesigns : []
-              backgroundPath: editor.service ? editor.service.backgroundPath : ""
-              backgroundVersion: editor.service ? editor.service.backgroundVersion : 0
-              wallpaperBlur: editor.service && editor.service.wallpaperBlurValue !== undefined ? editor.service.wallpaperBlurValue : -1
-              wallpaperDim: editor.service && editor.service.wallpaperDimShift !== undefined ? editor.service.wallpaperDimShift : 0
-              uiScale: editor.service && editor.service.uiScale !== undefined ? editor.service.uiScale : 1
-              holdStill: editor.service ? editor.service.motionReduced === true : false
-              language: editor.service && editor.service.language !== undefined ? editor.service.language : "en"
-              fullName: editor.service && editor.service.accountName !== undefined ? editor.service.accountName : ""
-              fingerprintConfigured: editor.service ? editor.service.fingerprintConfigured : false
-              inputEnabled: false
-              loadBackground: true
-              passwordText: "omarchy"
+              active: editor.path.length > 0 && editor.shownPath === editor.path
+              sourceComponent: LockHost {
+                designId: editor.design ? editor.design.id : ""
+                revision: editor.service ? editor.service.designsRevision : 0
+                userDesigns: editor.service && editor.service.userDesigns ? editor.service.userDesigns : []
+                backgroundPath: editor.service ? editor.service.backgroundPath : ""
+                backgroundVersion: editor.service ? editor.service.backgroundVersion : 0
+                wallpaperBlur: editor.service && editor.service.wallpaperBlurValue !== undefined ? editor.service.wallpaperBlurValue : -1
+                wallpaperDim: editor.service && editor.service.wallpaperDimShift !== undefined ? editor.service.wallpaperDimShift : 0
+                uiScale: editor.service && editor.service.uiScale !== undefined ? editor.service.uiScale : 1
+                holdStill: editor.service ? editor.service.motionReduced === true : false
+                language: editor.service && editor.service.language !== undefined ? editor.service.language : "en"
+                fullName: editor.service && editor.service.accountName !== undefined ? editor.service.accountName : ""
+                fingerprintConfigured: editor.service ? editor.service.fingerprintConfigured : false
+                inputEnabled: false
+                loadBackground: true
+                passwordText: "omarchy"
+              }
             }
           }
         }
@@ -257,9 +284,9 @@ Item {
           }
           Text {
             width: parent.width
-            text: preview.loadError.length > 0 ? preview.loadError : (editor.status.length > 0 ? editor.status : editor.tr(editor.dirty ? "Unsaved changes" : "Saved. Preview updates on Ctrl+S."))
+            text: editor.previewError.length > 0 ? editor.previewError : (editor.status.length > 0 ? editor.status : editor.tr(editor.dirty ? "Unsaved changes" : "Saved. Preview updates on Ctrl+S."))
             textFormat: Text.PlainText
-            color: preview.loadError.length > 0 ? Commons.Color.urgent : (editor.dirty ? editor.foreground : editor.muted)
+            color: editor.previewError.length > 0 ? Commons.Color.urgent : (editor.dirty ? editor.foreground : editor.muted)
             font.family: editor.fontFamily
             font.pixelSize: Style.font.bodySmall
             wrapMode: Text.Wrap

@@ -43,6 +43,20 @@ read_menu() {
   cat -- "$file"
 }
 
+# Omarchy accepts comments on lines of their own only, so the closing brace of
+# the menu is the last one that is not on such a line.
+menu_awk='
+  function comment(line) { return line ~ /^[[:space:]]*\/\// }
+  function closing(  i) {
+    for (i = n; i > 0 && (comment(lines[i]) || lines[i] !~ /}/); i--) {}
+    return i
+  }
+  function before(i) {
+    for (i--; i > 0 && (comment(lines[i]) || lines[i] ~ /^[[:space:]]*$/); i--) {}
+    return i
+  }
+'
+
 case "${1:-}" in
   --status)
     if present; then echo installed; else echo missing; fi
@@ -54,15 +68,14 @@ case "${1:-}" in
     if [[ -e $extensions/$menu_name ]] && read_menu | grep -q "$key"; then
       # Drop our line only; the rest of the file is the user's. The last entry
       # left before the closing brace loses its trailing comma.
-      read_menu | awk -v k="$key" '
-        { if (index($0, k) == 0) out[++n] = $0 }
+      next=$(read_menu | awk -v k="$key" "$menu_awk"'
+        { if (index($0, k) == 0) lines[++n] = $0 }
         END {
-          last = n; while (last > 0 && out[last] !~ /}/) last--
-          prev = last - 1
-          while (prev > 0 && (out[prev] ~ /^[[:space:]]*$/ || out[prev] ~ /^[[:space:]]*\/\//)) prev--
-          if (prev > 0) sub(/,[[:space:]]*$/, "", out[prev])
-          for (i = 1; i <= n; i++) print out[i]
-        }' | put_file "$extensions" "$menu_name"
+          last = closing(); prev = before(last)
+          if (prev > 0 && lines[last] ~ /^[[:space:]]*}/) sub(/,[[:space:]]*$/, "", lines[prev])
+          for (i = 1; i <= n; i++) print lines[i]
+        }') || fail "could not update $extensions/$menu_name"
+      printf '%s\n' "$next" | put_file "$extensions" "$menu_name"
     fi
     refresh
     echo "removed the launcher and Omarchy menu entries"
@@ -72,6 +85,8 @@ case "${1:-}" in
   *) echo "usage: install.sh [--remove|--status]" >&2; exit 2 ;;
 esac
 
+# A menu file that cannot be read stops here, before anything is written.
+read_menu > /dev/null || fail "could not read $extensions/$menu_name"
 put_file "$apps" lock-screen-explorer.desktop < "$here/lock-screen-explorer.desktop"
 put_file "$icons" lock-screen-explorer.svg < "$here/lock-screen-explorer.svg"
 
@@ -80,16 +95,27 @@ if [[ -e $extensions/$menu_name ]] && read_menu | grep -q "$key"; then
 else
   # insert before the final closing brace
   entry='  "style.lockscreen": {"icon":"󰌾","label":"Lock Screen","aliases":["lockscreen","lock-screen"],"description":"Preview and choose a lock screen design","action":"omarchy-shell lock explore"}'
-  read_menu | awk -v e="$entry" '
-    { lines[NR]=$0 }
+  next=$(read_menu | awk -v e="$entry" "$menu_awk"'
+    { lines[++n] = $0 }
     END {
-      last=NR; while (last>0 && lines[last] !~ /}/) last--
-      prev=last-1; while (prev>0 && (lines[prev] ~ /^[[:space:]]*$/ || lines[prev] ~ /^[[:space:]]*\/\//)) prev--
-      if (prev>0 && lines[prev] !~ /[{,][[:space:]]*$/) lines[prev]=lines[prev] ","
-      for (i=1;i<last;i++) print lines[i]
+      last = closing()
+      if (last == 0 && before(n + 1) > 0) exit 1
+      if (last == 0) { lines[++n] = "{"; lines[++n] = "}"; last = n }
+      at = match(lines[last], /}[^}]*$/)
+      if (substr(lines[last], 1, at - 1) ~ /[^[:space:]]/) {
+        for (i = n++; i > last; i--) lines[i + 1] = lines[i]
+        lines[last + 1] = substr(lines[last], at)
+        lines[last] = substr(lines[last], 1, at - 1)
+        sub(/[[:space:]]+$/, "", lines[last])
+        last++
+      }
+      prev = before(last)
+      if (prev > 0 && lines[prev] !~ /[{,][[:space:]]*$/) lines[prev] = lines[prev] ","
+      for (i = 1; i < last; i++) print lines[i]
       print e
-      for (i=last;i<=NR;i++) print lines[i]
-    }' | put_file "$extensions" "$menu_name"
+      for (i = last; i <= n; i++) print lines[i]
+    }') || fail "$extensions/$menu_name has no closing brace"
+  printf '%s\n' "$next" | put_file "$extensions" "$menu_name"
   echo "added Style -> Lock Screen to the Omarchy menu"
 fi
 

@@ -608,6 +608,10 @@ Item {
 
   // ------------------------------------------------------------------ ttfx
 
+  function replayEffect() {
+    if (kind === "ttfx" && loader.item) loader.item.replay()
+  }
+
   Component {
     id: ttfxC
     TtfxText {
