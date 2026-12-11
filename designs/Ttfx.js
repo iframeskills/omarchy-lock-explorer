@@ -158,6 +158,11 @@ function rowPieces(runs, row, layout, inkOf, before) {
   for (var k = 0; k < runs.length; k++) {
     var run = runs[k], t = run.text, i = 0, n = t.length
     var color = run.color || layout.textColor
+    while (o < old.length && old[o].col < run.col) o++
+    if (o < old.length && old[o].col === run.col && old[o].text === t && old[o].color === color) {
+      pieces.push(old[o++])
+      continue
+    }
     while (i < n) {
       var b = BLOCKS[t.charAt(i)]
       var j = i + 1
@@ -176,10 +181,10 @@ function rowPieces(runs, row, layout, inkOf, before) {
 }
 
 function textPiece(text, color, col, row, layout, ink) {
-  var x = col * layout.cellWidth, y = row * layout.cellHeight
-  var baseline = y + (layout.cellHeight - layout.lineHeight) / 2 + layout.ascent
-  return growToMonitorPixels({ block: false, col: col, text: text, color: color, x: x, y: y + layout.cellHeight / 2,
-    left: x + ink.left - 1, top: baseline + ink.top - 2, right: x + ink.right + 1, bottom: baseline + ink.bottom + 2 }, layout.pixelRatio)
+  var x = col * layout.cellWidth
+  var baseline = row * layout.cellHeight + layout.baseline
+  return growToMonitorPixels({ block: false, col: col, text: text, color: color, x: x, y: baseline,
+    left: x + ink.left, top: baseline + ink.top, right: x + ink.right, bottom: baseline + ink.bottom }, layout.pixelRatio)
 }
 
 // Rectangles are snapped to whole pixels and grown to the next one, so cells

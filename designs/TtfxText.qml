@@ -239,9 +239,15 @@ Item {
     function inkOf(text) {
       var ink = inkCache[text]
       if (ink !== undefined) return ink
-      inkMetrics.text = text
-      var tight = inkMetrics.tightBoundingRect
-      ink = { left: tight.x, top: tight.y, right: tight.x + tight.width, bottom: tight.y + tight.height }
+      fineInkMetrics.text = text
+      var fine = fineInkMetrics.tightBoundingRect, scale = fineInkMetrics.finerBy
+      ink = { left: (fine.x - 1) / scale, top: (fine.y - 1) / scale, right: (fine.x + fine.width + 1) / scale, bottom: (fine.y + fine.height + 1) / scale }
+      if (text.length > 1) {
+        inkMetrics.text = text
+        var tight = inkMetrics.tightBoundingRect
+        ink.left = Math.min(ink.left, tight.x - 1)
+        ink.right = Math.max(ink.right, tight.x + tight.width + 1)
+      }
       inkCache[text] = ink
       return ink
     }
@@ -262,7 +268,7 @@ Item {
       var ctx = getContext("2d")
       var layout = {
         cellWidth: fx.cellWidth, cellHeight: fx.cellHeight, columns: fx.canvasColumns, rows: fx.canvasRows,
-        ascent: -lineMetrics.boundingRect.y, lineHeight: lineMetrics.boundingRect.height,
+        baseline: fx.cellHeight / 2 + lineMetrics.baselineBelowMiddle,
         pixelRatio: Window.window && Window.window.devicePixelRatio || 1,
         textColor: String(fx.textColor), font: fx.pixelSize + "px \"" + fx.fontFamily + "\""
       }
@@ -285,7 +291,7 @@ Item {
       }
       ctx.clearRect(0, 0, width + 1, height + 1)
       ctx.font = layout.font
-      ctx.textBaseline = "middle"
+      ctx.textBaseline = "alphabetic"
       for (var r = 0; r < pieces.length; r++) {
         for (var i = 0; i < pieces[r].length; i++) {
           var piece = pieces[r][i]
@@ -304,13 +310,21 @@ Item {
     }
   }
 
-  TextMetrics {
+  FontMetrics {
     id: lineMetrics
     font: probe.font
-    text: "M"
+    readonly property int wholeAscent: Math.round(ascent)
+    readonly property int baselineBelowMiddle: wholeAscent - (wholeAscent >> 1) - Math.round(descent)
   }
 
   TextMetrics { id: inkMetrics; font: probe.font }
+
+  TextMetrics {
+    id: fineInkMetrics
+    readonly property int finerBy: 16
+    font.family: fx.fontFamily
+    font.pixelSize: fx.pixelSize * finerBy
+  }
 
   onTextChanged: if (replayOnTextChange && (gotFrame || proc.running)) play(replayEffect)
   // The first play usually starts before the design has its size, so a canvas

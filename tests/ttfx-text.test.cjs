@@ -24,9 +24,8 @@ function seeded(seed) {
   };
 }
 
-function animation(frames) {
+function animation(frames, glyphs) {
   const random = seeded(7);
-  const glyphs = [..."ｱｲｳｶｷ#Wjg_│─┼漢█▀▄▌▐░▒▓ "];
   const cell = () => ({ glyph: glyphs[random(glyphs.length)], color: rgb(40 * random(6), 40 * random(6), 200) });
   const grid = Array.from({ length: rows }, () => Array.from({ length: columns }, cell));
   const text = () => grid.map((row) => row.map(({ glyph, color }) => (glyph === " " ? " " : `${color}${glyph}${reset}`)).join(""));
@@ -49,12 +48,13 @@ const counted = [
   ["designs/TtfxText.qml", "ctx.fillStyle = piece.color", "ctx.fillStyle = piece.color; fx.drawn++"],
 ];
 
-const pictureProbe = `import QtQuick
+const mixedGlyphs = [..."ｱｲｳｶｷ#Wjg_│─┼漢█▀▄▌▐░▒▓ "];
+const pictureProbe = (pixelSize, glyphs) => `import QtQuick
 import Quickshell
 import "designs"
 Item {
   id: top
-  property var frames: ${JSON.stringify(animation(13))}
+  property var frames: ${JSON.stringify(animation(13, glyphs))}
   property var same: []
   property var drawn: []
   property var whole: []
@@ -63,9 +63,9 @@ Item {
   property int step: 0
   FloatingWindow {
     visible: true
-    implicitWidth: 400
-    implicitHeight: 350
-    TtfxText { id: fx; active: false; text: "x"; columns: ${columns}; rows: ${rows}; pixelSize: 15; fontFamily: "monospace" }
+    implicitWidth: 600
+    implicitHeight: 550
+    TtfxText { id: fx; active: false; text: "x"; columns: ${columns}; rows: ${rows}; pixelSize: ${pixelSize}; fontFamily: "monospace" }
   }
   Component.onCompleted: {
     for (var i = 0; i < fx.children.length; i++) if (fx.children[i].repaintAll) canvas = fx.children[i]
@@ -170,10 +170,31 @@ test("a cell that a frame repeats is decoded once", () => {
   assert.equal(decoded, 3);
 });
 
+test("only the runs that changed in a row are placed again", () => {
+  const letters = [..."abcdefghijklmnopqrst"];
+  const row = (changed) => letters.map((letter, at) => `${rgb(at, at, changed === at ? 99 : 0)}${letter}${reset}`).join("");
+  const layout = { cellWidth: 8, cellHeight: 18, columns, rows, baseline: 12, pixelRatio: 1, textColor: "#ffffff" };
+  const blocks = ttfx.BLOCKS;
+  let looked = 0;
+  ttfx.BLOCKS = new Proxy(blocks, { get: (table, glyph) => (looked++, table[glyph]) });
+  const placed = [];
+  const inkOf = (text) => (placed.push(text), { left: 0, top: -9, right: 7, bottom: 2 });
+  const before = ttfx.rowPieces(ttfx.parseRow(row(-1)), 0, layout, inkOf);
+  const lookedInFull = looked;
+  looked = 0;
+  placed.length = 0;
+  const after = ttfx.rowPieces(ttfx.parseRow(row(4)), 0, layout, inkOf, before);
+  ttfx.BLOCKS = blocks;
+  assert.deepEqual(placed, ["e"]);
+  assert.equal(looked * letters.length, lookedInFull);
+  assert.deepEqual(Array.from(after, (piece, at) => piece === before[at]), letters.map((_, at) => at !== 4));
+  assert.deepEqual([after[4].col, after[4].text, after[4].color], [4, "e", "#040463"]);
+});
+
 describe("the ttfx text", { concurrency: true, skip: quickshellSkip }, () => {
-  for (const [scale, baseline] of [[1, 0.067], [1.25, 0.0896], [1.5, 0.0808]]) {
+  for (const [scale, baseline] of [[1, 0.0324], [1.25, 0.0533], [1.5, 0.0437]]) {
     test(`a frame paints only what changed and gives the same picture as a full paint at scale ${scale}`, async () => {
-      const { same, drawn, whole } = await runProbe(pictureProbe, counted, { commons: themedCommons, scale });
+      const { same, drawn, whole } = await runProbe(pictureProbe(15, mixedGlyphs), counted, { commons: themedCommons, scale });
       assert.equal(same.length, 12);
       assert.deepEqual(same.filter((equal) => !equal), []);
       const sum = (list) => list.reduce((total, count) => total + count, 0);
@@ -181,6 +202,12 @@ describe("the ttfx text", { concurrency: true, skip: quickshellSkip }, () => {
       assert.ok(share > 0 && share <= baseline * 1.05, `a frame paints ${share.toFixed(4)} of the pieces, the limit is ${(baseline * 1.05).toFixed(4)}`);
     });
   }
+
+  test("a glyph that is taller than a letter leaves no trace when it goes", async () => {
+    const { same } = await runProbe(pictureProbe(22, [..."@$|{}()[] "]), counted, { commons: themedCommons });
+    assert.equal(same.length, 12);
+    assert.deepEqual(same.filter((equal) => !equal), []);
+  });
 
   test("the last frame stays when ttfx ends, and a new text plays again", async () => {
     const { seen } = await runProbe(playProbe, [], { commons: themedCommons, tools: { ttfx: fakeTtfx } });

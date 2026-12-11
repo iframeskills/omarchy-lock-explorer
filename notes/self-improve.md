@@ -439,21 +439,48 @@ It fails when one preview outside the grid still runs after it has its picture, 
 It also fails when a preview does not wake at its first visible pixel, or takes no new picture after the old one is dropped.
 Five deliberate regressions each made one of these tests fail.
 
+## 19. A text effect draws fewer glyphs again
+
+| Measure, median of 5 alternating offscreen runs at 1920 x 1080 | Before | After |
+|---|---|---|
+| Processor time of `statusline`, from the lock to the end of the effect | 7.0 s | 4.5 s |
+| Part of that on the thread that also handles the keys | 5.6 s | 3.6 s |
+| Processor use of the Animation tab at the bottom of the grid, for 10 s from 2.5 s after it opens, as a share of one core | 82.2% | 73.0% |
+| Part of that on the thread that also handles the keys | 67.7% | 61.6% |
+| Glyphs and blocks that one paint of the recorded `matrix` effect draws | 395 | 254 |
+| Processor time of one such paint, median of 3 runs | 8.3 ms | 6.4 ms |
+
+A paint draws a changed character and each neighbour that its ink can reach.
+The ink was rounded to whole pixels, and one or two pixels were added on each side, so most characters seemed to reach the next cells.
+Now the ink is measured at 16 times the font size, and the baseline is exact.
+A piece of text that did not change is now also taken over without a search for block characters.
+
+The picture is the same as before in 2160 frames of 9 effects, in two fonts and at scales 1, 1.25 and 1.5.
+At 22 pixels the old code left faint traces of tall characters such as `@` and `|`, and the new code does not.
+No test was removed.
+
+`tests/ttfx-text.test.cjs` is the ratchet.
+It fails when a frame draws more than 5% above the new share, which is 3.2% to 5.3% of a full paint where it was 6.7% to 9.0%.
+It also fails when a run that did not change is placed again, or when a tall character leaves a trace.
+Five deliberate regressions each made one of these tests fail.
+
 ## Open measurements
 
 - The first page of the grid leaves previews empty on a tall screen, and this is a defect, not a speed cost.
   At 2560 x 1440 and 3840 x 2160 without scaling, rows 5 and lower had no live preview 14 s after the explorer opened.
   `gridTopRow` in `Explorer.qml` is -1 at the top, because the grid starts 4 pixels above its first row, and `thumbSlots` stops at five rows.
   A repair changes what the user sees, so this run leaves it to the owner.
-- The bottom of the Animation tab uses about 63% of one core for the first seconds, and 16% after 30 s.
-  Without the `statusline` preview it uses 15% from the start, so the text effect of that one preview is the cost.
-  One run each; this is the next candidate.
+- The bottom of the Animation tab still uses about 73% of one core while the `statusline` preview plays its effect, and 16% after that.
+  Two thirds of what remains in a paint is the drawing of 254 pieces and the decoding of the changed rows.
+  A trial drew each glyph from a stored outline (`PathText`) and halved the drawing time.
+  It is not used, because `PathText` moves a glyph by the top of its ink, and Qt gives no exact value for that, so the picture was not identical.
+- In the font `Noto Serif` at 22 pixels, the `beams` effect leaves faint traces in 18 of 40 frames, before and after change 19.
+  The cause is not known, and fonts with letters of one width did not show it.
 - The closed explorer holds 88 MB after a visit to the Styling tab and 149 MB after the Animation tab, where it holds 36 MB before the first visit.
   Seven visits in a row did not make it grow further, so this is not a leak.
   A trial that unloaded the previews and dropped their pictures 1 s after the explorer closed gave the same numbers, also when the allocator returned free memory at once.
   The trial did not count the objects that stayed, so what holds this memory is not known.
 - A hidden lock design uses at most 0.7% of one core, measured for all built-in designs in a window that was shown and then hidden.
-- What remains of a `statusline` paint is about 5 ms for the drawing of 400 pieces and 3 to 5 ms for the decoding of changed rows.
 - Processor use of the other animated lock designs, measured 9 to 13 s after the lock, as a share of one core.
   `rain` 10% and `panel` 4%, measured again after change 13 on a quieter machine.
   In `rain` the cost is the full-screen canvas: without any text it still takes 9.7%, where it takes 10.3% with text.
