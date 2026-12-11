@@ -272,10 +272,40 @@ It also fails when a key takes 100 ms or more in three rounds.
 The three designs with a built-in clip are left out, because the first one starts the video library.
 Six deliberate regressions each made one of these tests fail.
 
+## 12. The text effects paint only the cells that change
+
+| Measure, median of 5 alternating offscreen runs at 1920 x 1080, from the lock to the end of the effect | Before | After |
+|---|---|---|
+| Processor time of `statusline` | 28.9 s | 8.9 s |
+| Part of that on the thread that also handles the keys | 21.9 s | 7.3 s |
+| Time until the `statusline` effect ends | 25.9 s | 14.1 s |
+| Processor time of `digital` | 8.3 s | 4.0 s |
+| Part of that on the thread that also handles the keys | 5.7 s | 3.0 s |
+| Decoding of 30000 rows of a recorded effect, one run in `node` | 809 ms | 327 ms |
+
+`designs/TtfxText.qml` draws the `ttfx` effects of the built-in designs and of the designer.
+It painted every character again for each frame, and `fillText` took about 85% of the processor time.
+In the `statusline` effect about 120 of 2060 characters change between two paints.
+Now a paint clears and draws only the cells that a changed character can reach.
+When more than half of a frame changes, it paints the full frame as before.
+A row that did not change is not decoded again, and each distinct cell is decoded once.
+The `statusline` effect is meant to take about 13 s, and it now does, because the paint no longer holds it back.
+
+The pictures of 342 frames from 7 effects at scales 1, 1.25 and 1.5 were identical to those of the old code.
+At a scale of 5/3 a changed frame differs from a full paint by at most 1 of 255 colour levels.
+No test was removed.
+
+`tests/ttfx-text.test.cjs` is the ratchet.
+It fails when a frame paints more than 5% above the new baseline, or when a repeated cell is decoded twice.
+It also fails when a changed frame is not pixel for pixel the same as a full paint at three monitor scales.
+The same file covers behaviour that had no test: the decoding of colors, the last frame of an effect, a new text, and the plain text when `ttfx` fails.
+Six deliberate regressions each made one of these tests fail.
+
 ## Open measurements
 
+- What remains of a `statusline` paint is about 5 ms for the drawing of 400 pieces and 3 to 5 ms for the decoding of changed rows.
+
 - Processor use of the other animated lock designs, measured 9 to 13 s after the lock, as a share of one core.
-  `statusline` 117% and `digital` 65%, only until their `ttfx` effect ends.
   `ghosts` 16%, `rain` 12%, `seismograph` 11% and `panel` 7%, for as long as the screen is locked.
   All other designs use less than 4%.
 - `make test` uses about 20 s of processor time, mostly for `qmllint`.

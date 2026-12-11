@@ -77,7 +77,7 @@ const offscreenExplorer = [
 
 const bareCommons = Object.fromEntries(["Style", "Color", "Settings"].map((name) => [name, "pragma Singleton\nimport QtQml\nQtObject {}\n"]));
 
-function runProbe(probe, edits = [], { commons = bareCommons, tools = {} } = {}) {
+function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, scale = 1 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-explorer-probe-"));
   const shell = path.join(dir, "shell");
   copyPlugin(path.join(shell, "app"), edits);
@@ -95,7 +95,7 @@ function runProbe(probe, edits = [], { commons = bareCommons, tools = {} } = {})
   fs.mkdirSync(home);
   fs.mkdirSync(runtime, { mode: 0o700 });
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, XDG_RUNTIME_DIR: runtime, XDG_CONFIG_HOME: path.join(home, ".config"),
-    XDG_STATE_HOME: path.join(home, ".state"), XDG_CACHE_HOME: path.join(home, ".cache"), QT_QPA_PLATFORM: "offscreen" };
+    XDG_STATE_HOME: path.join(home, ".state"), XDG_CACHE_HOME: path.join(home, ".cache"), QT_QPA_PLATFORM: "offscreen", QT_SCALE_FACTOR: String(scale) };
   delete env.WAYLAND_DISPLAY;
   delete env.DISPLAY;
   return new Promise((resolve, reject) => {
