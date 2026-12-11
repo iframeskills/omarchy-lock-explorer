@@ -490,8 +490,36 @@ With the old scripts, 12 of its 30 tests fail.
 It also covers `doctor.sh --fix`, which moves a second copy of the plugin: it never replaces an earlier backup, and it leaves other plugins alone.
 Five deliberate regressions in `doctor.sh` and `bar-icon.sh` each made one of these tests fail.
 
+## 21. The last-resort password field takes the keys without a click
+
+| Measure | Before | After |
+|---|---|---|
+| Cases without a usable design, of 4, in which the keyboard works without a mouse click | 0 | 4 |
+| Keys that are kept when they come before the file of the user's own design is read | 0 of 1 | 1 of 1 |
+| Tests in `make test` for a lock design that does not load | 0 | 9 |
+
+This entry is about correctness, and no speed changed.
+The new test file takes about 0.3 s alone.
+
+When no design loads, the lock screen shows a bare password field, so that the user can always unlock.
+That field did not have the keyboard focus, so each key was lost until the user clicked on it.
+This happened when the design file of the user was gone, was larger than 1 MiB or was a pipe, and when `Classic` did not load either.
+The bare field now takes the focus as soon as it shows, and takes it back when it loses it.
+
+Reading a design file of the user takes about 35 ms after the lock.
+A key that came in that time was lost, and the design now gets it.
+No test was removed.
+
+`tests/lock-fallback.test.cjs` is the lock.
+With the old code, 5 of its 9 tests fail.
+It also covers behaviour that worked but had no test.
+A broken design gives way to `Classic`, and a design that breaks while the screen is locked keeps the typed text and comes back after a repair.
+Five deliberate regressions each made at least one of these tests fail.
+
 ## Open measurements
 
+- A lock design shows fast, and this leaves nothing to win.
+  In one process, the first design took 40 ms from the lock to its second frame, and each of the other built-in designs without a clip took about 12 ms, the median of 5 offscreen runs.
 - The service starts `readlink` every 5 s to see a new wallpaper, and this is not worth a change.
   One look costs about 0.6 ms of processor time with the started process included, which is about 0.01% of one core.
 - `install.sh` puts its entry at the top level of the menu file.

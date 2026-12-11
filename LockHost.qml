@@ -331,7 +331,8 @@ Item {
     visible: !host.ready
     anchors.fill: parent
     color: "#16181c"
-    onVisibleChanged: if (visible && host.inputEnabled) emergencyInput.forceActiveFocus()
+    readonly property bool takesKeys: visible && host.inputEnabled
+    onTakesKeysChanged: if (takesKeys) Qt.callLater(host.forcePasswordFocus)
 
     Column {
       anchors.centerIn: parent
@@ -366,6 +367,7 @@ Item {
           enabled: host.inputEnabled && !host.authenticatingPassword
           typing: !host.inputBlocked
           Keys.onPressed: host.wakeRequested()
+          onActiveFocusChanged: if (!activeFocus && host.inputEnabled) Qt.callLater(host.forcePasswordFocus)
           onTextChanged: host.passwordTextEdited(text)
           onAccepted: host.submitPassword(text)
         }
