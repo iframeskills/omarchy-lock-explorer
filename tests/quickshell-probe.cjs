@@ -148,6 +148,7 @@ function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, files 
     XDG_STATE_HOME: path.join(home, ".state"), XDG_CACHE_HOME: path.join(home, ".cache"), QT_QPA_PLATFORM: "offscreen", QT_SCALE_FACTOR: String(scale) };
   delete env.WAYLAND_DISPLAY;
   delete env.DISPLAY;
+  delete env.QT_QPA_PLATFORMTHEME;
   return new Promise((resolve, reject) => {
     const child = spawn("timeout", ["--kill-after=1", "30", "quickshell", "-p", path.join(shell, "shell.qml")], { env, stdio: ["ignore", "pipe", "pipe"] });
     const killGroup = () => { try { process.kill(-child.pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; } };

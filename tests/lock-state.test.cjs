@@ -21,34 +21,49 @@ function bodyAfter(marker) {
 
 function locker() {
   const queued = [];
+  const calls = [];
+  const record = (name) => (...args) => calls.push(args.length ? name + ' ' + args.join(' ') : name);
   const c = {
     sessionLock: { locked: false, secure: false },
-    unlockTimer: { stop() {} }, clipFailsafe: { stop() {} },
-    sessionLockStabilizeTimer: { stop() {} }, pendingSessionLockTimer: { stop() {} },
+    unlockTimer: { stop: record('unlockTimer.stop') }, clipFailsafe: { stop: record('clipFailsafe.stop') },
+    sessionLockStabilizeTimer: { stop: record('sessionLockStabilizeTimer.stop') },
+    pendingSessionLockTimer: { stop: record('pendingSessionLockTimer.stop') },
     clipUnlocking: false, unlockPlayback: false, unlocking: false, unlockAuthorized: false,
-    pendingAwayReport: null, motionReduced: true, faceStart: 'wake',
-    logEvent() {}, startFingerprint() {}, startFido2() {}, startFace() {},
-    resetAuthenticationState() {}, runWake() {}, askBootRotationHelperRemoval() {},
+    pendingAwayReport: null, pendingSessionLock: false, motionReduced: true, faceStart: 'wake',
+    logEvent: record('log'), startFingerprint: record('startFingerprint'), startFido2: record('startFido2'),
+    startFace: record('startFace'), sendAwayReport: record('sendAwayReport'),
+    commitClipWallpaper: record('commitClipWallpaper'), playSting: record('playSting'),
+    resetAuthenticationState() {}, runWake() {}, askBootRotationHelperRemoval: record('askBootRotationHelperRemoval'),
     Qt: { callLater(fn) { queued.push(fn); } },
   };
   c.root = c;
+  c.calls = calls;
   Object.defineProperty(c, 'secure', { get: () => c.sessionLock.secure });
-  let revision = 0, requested = false;
+  const values = { lockStateRevision: 0, lockRequested: false };
   const cache = new Map();
-  Object.defineProperty(c, 'lockStateRevision', {
-    get: () => revision,
-    set(value) { revision = value; cache.clear(); },
-  });
-  Object.defineProperty(c, 'lockRequested', {
-    get: () => requested,
-    set(value) { requested = value; cache.delete('locked'); },
-  });
+  let reading = null;
+  for (const prop of Object.keys(values)) {
+    Object.defineProperty(c, prop, {
+      get() { if (reading) reading.add(prop); return values[prop]; },
+      set(value) {
+        if (value === values[prop]) return;
+        values[prop] = value;
+        for (const [name, entry] of cache) if (entry.deps.has(prop)) cache.delete(name);
+      },
+    });
+  }
   vm.createContext(c);
   for (const name of ['locked', 'holdsLock']) {
     const body = bodyAfter('readonly property bool ' + name + ':');
     Object.defineProperty(c, name, { get() {
-      if (!cache.has(name)) cache.set(name, vm.runInContext('(function() {' + body + '})()', c));
-      return cache.get(name);
+      if (!cache.has(name)) {
+        const outer = reading;
+        reading = new Set();
+        const value = vm.runInContext('(function() {' + body + '})()', c);
+        cache.set(name, { value, deps: reading });
+        reading = outer;
+      }
+      return cache.get(name).value;
     } });
   }
   for (const name of ['refreshLockState', 'releaseLock']) {
@@ -129,4 +144,74 @@ test('a release nobody authenticated for leaves the session locked', () => {
 test('the lock surface takes unlockFinished from a design only during a clip unlock', () => {
   assert.match(source, /onUnlockFinished: if \(root\.clipUnlocking\) root\.releaseLock\(\)/);
   assert.match(bodyAfter('function finishUnlock('), /unlockAuthorized = true/);
+});
+
+test('a requested lock reads as locked before the compositor confirms it', () => {
+  const c = locker();
+  assert.equal(c.locked, false);
+  c.lockRequested = true;
+  assert.equal(c.locked, true);
+  assert.equal(c.holdsLock, false);
+});
+
+test('the native locked state alone still counts as held', () => {
+  const c = locker();
+  assert.equal(c.holdsLock, false);
+  c.sessionLock.locked = true;
+  c.refreshLockState();
+  assert.equal(c.locked, true);
+  assert.equal(c.holdsLock, true);
+  c.sessionLock.locked = false;
+  c.sessionLock.secure = true;
+  c.refreshLockState();
+  assert.equal(c.locked, true);
+  assert.equal(c.holdsLock, true);
+});
+
+test('an authorized release ends every unlock state and reports once', () => {
+  const c = locker();
+  acquire(c);
+  Object.assign(c, { lockRequested: false, unlockAuthorized: true, clipUnlocking: true,
+    unlockPlayback: true, unlocking: true, pendingAwayReport: 'away' });
+  c.calls.length = 0;
+  c.releaseLock();
+  assert.deepEqual([c.clipUnlocking, c.unlockPlayback, c.unlocking, c.pendingAwayReport], [false, false, false, null]);
+  assert.deepEqual(c.calls, ['unlockTimer.stop', 'clipFailsafe.stop', 'log unlocked', 'sendAwayReport away', 'commitClipWallpaper']);
+  c.flush();
+  assert.equal(c.calls.at(-1), 'askBootRotationHelperRemoval');
+});
+
+test('a release without a clip plays the sting unless motion is reduced', () => {
+  const c = locker();
+  acquire(c);
+  Object.assign(c, { lockRequested: false, unlockAuthorized: true, motionReduced: false });
+  c.calls.length = 0;
+  c.releaseLock();
+  assert.deepEqual(c.calls, ['unlockTimer.stop', 'clipFailsafe.stop', 'log unlocked', 'playSting']);
+});
+
+test('a refused release is logged and stops nothing', () => {
+  const c = locker();
+  acquire(c);
+  Object.assign(c, { unlocking: true, unlockPlayback: true });
+  c.calls.length = 0;
+  c.releaseLock();
+  assert.deepEqual(c.calls, ['log unlock-refused (no authentication)']);
+  assert.deepEqual([c.unlocking, c.unlockPlayback], [true, true]);
+});
+
+test('a secure lock starts the authenticators and ends the pending lock', () => {
+  for (const faceStart of ['wake', 'always']) {
+    const c = locker();
+    Object.assign(c, { faceStart, pendingSessionLock: true });
+    c.sessionLock.secure = true;
+    c.secureChanged();
+    assert.equal(c.pendingSessionLock, false);
+    assert.deepEqual(c.calls, ['log secure=true', 'sessionLockStabilizeTimer.stop', 'pendingSessionLockTimer.stop',
+      'startFingerprint', ...(faceStart === 'always' ? ['startFace'] : []), 'startFido2']);
+  }
+  const c = locker();
+  c.pendingSessionLock = true;
+  c.secureChanged();
+  assert.deepEqual([c.pendingSessionLock, c.calls], [true, ['log secure=false']]);
 });

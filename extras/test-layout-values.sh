@@ -101,6 +101,11 @@ printf '<?xml version="1.0"?><image><read filename="/etc/passwd"/></image>' > "$
 image_in "$root/d.png" >/dev/null && bad "SVG named .png refused" || ok "SVG named .png refused"
 image_in "$root/e.msl" >/dev/null && bad "MSL refused" || ok "MSL refused"
 image_in "$root/none.png" >/dev/null && bad "missing file refused" || ok "missing file refused"
+printf 'GIF89a' > "$root/f.gif"
+[[ $(image_in "$root/f.gif") == "gif:$root/f.gif" ]] && ok "GIF decoded as gif" || bad "GIF decoded as gif"
+mkfifo "$root/pipe.png"
+timeout 5 bash -c 'source "$1"; image_in "$2"' _ "$here/../plymouth/common.sh" "$root/pipe.png" >/dev/null
+[[ $? -eq 1 ]] && ok "a FIFO named .png is refused without a read" || bad "a FIFO named .png is refused without a read"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail_count"
 [[ $fail_count -eq 0 ]]

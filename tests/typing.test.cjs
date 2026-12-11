@@ -104,3 +104,50 @@ test("a cursor or selection beyond the text is clamped", () => {
   assert.deepEqual(op(T.edit(field("ab", 9), key(0x63, "c"))), { start: 2, end: 2, insert: "c" });
   assert.deepEqual(op(T.edit(field("ab", 2, 1, 9), key(T.KEY.Backspace, "\b"))), { start: 1, end: 2, insert: "" });
 });
+
+test("a lone emoji and the surrogate range edges step as one code point", () => {
+  const back = (text, cursor) => apply(field(text, cursor), T.edit(field(text, cursor), key(T.KEY.Backspace, "\b")));
+  const del = (text, cursor) => apply(field(text, cursor), T.edit(field(text, cursor), key(T.KEY.Delete, "")));
+  assert.deepEqual(back("\u{1F512}", 2), { text: "", cursor: 0 });
+  assert.deepEqual(back("𐀀", 2), { text: "", cursor: 0 });
+  assert.deepEqual(back("􏿿", 2), { text: "", cursor: 0 });
+  assert.deepEqual(del("𐀀", 0), { text: "", cursor: 0 });
+  assert.deepEqual(del("􏿿", 0), { text: "", cursor: 0 });
+  assert.deepEqual(back("a", 1), { text: "", cursor: 0 });
+  assert.deepEqual(back("ab\uDC00", 3), { text: "ab", cursor: 2 });
+  assert.deepEqual(back("\uDBFFb", 2), { text: "\uDBFF", cursor: 1 });
+  assert.deepEqual(back("퟿\uDC00", 2), { text: "퟿", cursor: 1 });
+  assert.deepEqual(back("\uDBFF\uDBFF", 2), { text: "\uDBFF", cursor: 1 });
+  assert.deepEqual(back("\uDC00\uDC00", 2), { text: "\uDC00", cursor: 1 });
+  assert.deepEqual(back("\uDBFF", 2), { text: "\uDBFF", cursor: 1 });
+});
+
+test("delete takes one plain character and one half of a broken pair", () => {
+  const del = (text, cursor) => apply(field(text, cursor), T.edit(field(text, cursor), key(T.KEY.Delete, "")));
+  assert.deepEqual(del("ab", 0), { text: "b", cursor: 0 });
+  assert.deepEqual(del("a\uDC00", 0), { text: "\uDC00", cursor: 0 });
+  assert.deepEqual(del("\uD800b", 0), { text: "b", cursor: 0 });
+});
+
+test("ctrl+backspace and ctrl+delete stop at the ends of the text", () => {
+  const s = field("abc", 3);
+  assert.deepEqual(apply(s, T.edit(s, key(T.KEY.Backspace, "\b", CTRL))), { text: "", cursor: 0 });
+  const spaced = field(" abc", 1);
+  assert.deepEqual(apply(spaced, T.edit(spaced, key(T.KEY.Backspace, "\b", CTRL))), { text: "abc", cursor: 0 });
+  const end = field("abc", 0);
+  assert.deepEqual(op(T.edit(end, key(T.KEY.Delete, "", CTRL))), { start: 0, end: 3, insert: "" });
+  const tail = field("ab ", 2);
+  assert.deepEqual(op(T.edit(tail, key(T.KEY.Delete, "", CTRL))), { start: 2, end: 3, insert: "" });
+});
+
+test("a space is typing, and a key without text is not", () => {
+  const s = field("ab", 1);
+  assert.deepEqual(apply(s, T.edit(s, key(0x20, " "))), { text: "a b", cursor: 2 });
+  assert.equal(T.edit(field("ab"), { key: KEY_A, modifiers: 0 }), null);
+  assert.equal(T.edit(field("ab"), key(0x7F, "\u007f")), null);
+});
+
+test("a maximumLength of 1 still caps the field", () => {
+  assert.deepEqual(op(T.edit(field("a", 1, 0, 0, 1), key(KEY_A, "b"))), { start: 1, end: 1, insert: "" });
+  assert.deepEqual(op(T.edit(field("", 0, 0, 0, 1), key(KEY_A, "bc"))), { start: 0, end: 0, insert: "b" });
+});

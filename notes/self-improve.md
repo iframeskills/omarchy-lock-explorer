@@ -535,7 +535,7 @@ One drawn cell made all 4608 cells look at the drawing again, and now only the c
 The picture is the same as before in 33 pictures of 11 steps at scales 1, 1.25 and 1.5.
 No test was removed.
 
-`tests/designer.test.cjs` is the ratchet.
+`tests/designer-view.test.cjs` is the ratchet.
 It fails when `Wider` or `Taller` builds more than 5% above the number of new cells, when one drawn cell makes more than one row look again, or when a step takes 100 ms in each of five tries.
 Three deliberate regressions each made this test fail.
 
@@ -557,7 +557,7 @@ The second read replaced the layout, so it also dropped an edit that came in bet
 Now the explorer asks only when the same layout is opened again.
 No test was removed.
 
-`tests/lock-fallback.test.cjs` and `tests/designer.test.cjs` are the ratchets.
+`tests/lock-fallback.test.cjs` and `tests/designer-view.test.cjs` are the ratchets.
 They count the reads and the builds, and they fail on the old code.
 
 The designer had no test for its main flow, and these now cover it.
@@ -852,7 +852,7 @@ A text effect played again after each such step, and it still does, because the 
 Three things look different to a sharp eye.
 A text effect keeps its last frame until the new one starts, a video background plays on, and a piece with custom QML keeps its state.
 
-`tests/designer.test.cjs` fails when a step builds a piece that is not new.
+`tests/designer-view.test.cjs` fails when a step builds a piece that is not new.
 It walks through 15 steps and compares the order, the settings and the places of all pieces with a canvas that is built from the saved layout.
 It also fails when a text effect does not play exactly once after a step.
 Six deliberate regressions each failed a test.

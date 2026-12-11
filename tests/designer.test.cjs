@@ -1,355 +1,441 @@
 const assert = require("node:assert/strict");
-const path = require("node:path");
-const { describe, test } = require("node:test");
-const { loadLibrary } = require("./js-library.cjs");
-const { offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { test } = require("node:test");
+const { loadQmlJs, plain, inside } = require("./qml-js.cjs");
 
-const root = path.join(__dirname, "..");
-const D = loadLibrary(path.join(root, "Designer.js"));
-const plain = (value) => JSON.parse(JSON.stringify(value));
-const refuse = "#!/bin/sh\nexit 1\n";
-const tapLimitMs = 100;
+const X = loadQmlJs("Designer.js");
+const doc = (value) => inside(X, value);
+const W = 1920, H = 1080;
 
-const designerProbe = (steps) => `import QtQuick
-import QtTest
-import Quickshell
-import Quickshell.Io
-import "Designer.js" as Layout
-Item {
-  id: rig
-  property var seen: ({})
-  property int tries: 0
-  readonly property var d: ex.designerView
-  Explorer { id: ex }
-  TestEvent { id: input }
-  FileView { id: layoutFile; path: Quickshell.env("HOME") + "/layout.qml"; blockLoading: true; blockWrites: true; printErrors: false }
-  function key(k, modifiers) { input.keyClick(k, modifiers || Qt.NoModifier, -1) }
-  function type(text) { for (var i = 0; i < text.length; i++) input.keyClickChar(text[i], Qt.NoModifier, -1) }
-  function tap(item) { input.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1) }
-  function find(item, wanted) {
-    if (wanted(item)) return item
-    for (var i = 0; i < item.children.length; i++) {
-      var found = item.children[i].visible ? find(item.children[i], wanted) : null
-      if (found) return found
-    }
-    return null
-  }
-  function text(words) { return find(d, function(item) { return item.text === words }) }
-  function saved() { layoutFile.reload(); layoutFile.waitForJob(); return Layout.parse(layoutFile.text()) }
-  function kinds() { return d.nodes.map(function(node) { return node.kind }).join(" ") }
-  function start() { seen.before = d.stage.plays; seen.at = Date.now() }
-  function settled(plays) { return d.stage.plays - seen.before >= plays && Date.now() - seen.at > 100 }
-  function canvasFocused() {
-    for (var item = ex.card.Window.activeFocusItem; item; item = item.parent) if (item === d) return item !== null && ex.card.Window.activeFocusItem.echoMode === undefined
-    return false
-  }
-  function drag(index, dx, dy) {
-    var r = d.stage.rectOf(index)
-    var at = d.stage.mapToItem(d, r.x + r.w / 2, r.y + r.h / 2)
-    var scale = d.canvasScale
-    input.mousePress(d, at.x, at.y, Qt.LeftButton, Qt.NoModifier, -1)
-    for (var i = 1; i <= 4; i++) input.mouseMove(d, at.x + dx * scale * i / 4, at.y + dy * scale * i / 4, -1, Qt.LeftButton, Qt.NoModifier)
-    input.mouseRelease(d, at.x + dx * scale, at.y + dy * scale, Qt.LeftButton, Qt.NoModifier, -1)
-  }
-  property var steps: [
-    { ready: function() { return d && d.nodes.length > 0 && !ex.designerFocusTimer.running && canvasFocused() }, then: function() {} },
-${steps}
-  ]
-  Timer {
-    id: poll
-    interval: 10; repeat: true
-    onTriggered: {
-      var stuck = !rig.steps[0].ready()
-      if (stuck && ++rig.tries < 1000) return
-      stop()
-      if (stuck) {
-        rig.seen.stuck = rig.steps.length
-        rig.steps = []
-      } else {
-        rig.steps.shift().then()
-      }
-      if (rig.steps.length > 0) return start()
-      console.warn("RESULT " + JSON.stringify(rig.seen))
-    }
-  }
-  Component.onCompleted: {
-    layoutFile.setText(Layout.generate(Layout.starterDoc("My Layout"), ex.pluginId))
-    ex.open("{}")
-    ex.openDesigner({ id: "user:layout", path: layoutFile.path, designer: true })
-    poll.start()
-  }
+function node(over) {
+  return Object.assign({ id: "n1", kind: "clock", anchor: "center", dx: 0, dy: 0, w: 0, h: 0, spec: {} }, over);
 }
-`;
 
-const focusTimer = ["Explorer.qml", "  Timer {\n    id: designerFocusTimer\n", "  readonly property alias designerFocusTimer: designerFocusTimer\n  Timer {\n    id: designerFocusTimer\n"];
-const run = (steps, edits = []) => runProbe(designerProbe(steps), [...offscreenExplorer, focusTimer, ...edits],
-  { commons: themedCommons, tools: { "omarchy-shell": refuse, curl: refuse, "notify-send": refuse, ttfx: refuse } });
-const always = "ready: function() { return true }";
-
-describe("the visual designer", { concurrency: true, skip: quickshellSkip }, () => {
-  test("the layout is read once and built once when it opens, and once more when it is opened again", async () => {
-    const seen = await run(`
-      { ${always}, then: function() {
-        var doc = Layout.starterDoc("Edited elsewhere")
-        layoutFile.setText(Layout.generate(doc, ex.pluginId))
-        ex.openDesigner({ id: "user:layout", path: layoutFile.path, designer: true })
-      } },
-      { ready: function() { return d.docName === "Edited elsewhere" }, then: function() { seen.builds = d.builds } },`, [
-      ["Designer.qml", "  function adopt(text) {", "  property int builds: 0\n  function adopt(text) {\n    builds++"],
-    ]);
-    assert.deepEqual(seen, { builds: 2 });
-  });
-
-  test("a piece that is added, moved and changed is in the saved file, and undo and redo walk through the steps", async () => {
-    const seen = await run(`
-      { ${always}, then: function() { tap(text("Text")) } },
-      { ready: function() { return d.nodes.length === 6 && d.stage.rectOf(5).w > 0 }, then: function() {
-        seen.added = kinds()
-        seen.picked = d.primary.kind
-        key(Qt.Key_Right); key(Qt.Key_Right); key(Qt.Key_Down, Qt.ShiftModifier)
-        seen.nudged = [d.primary.dx, d.primary.dy]
-        d.setProp("text", "Hello")
-        key(Qt.Key_Z, Qt.ControlModifier)
-        seen.undone = d.nodes[5].spec.text
-        key(Qt.Key_Z, Qt.ControlModifier)
-        seen.unmoved = d.nodes[5].dx
-        key(Qt.Key_Y, Qt.ControlModifier); key(Qt.Key_Y, Qt.ControlModifier)
-        seen.redone = [d.nodes[5].spec.text, d.nodes[5].dx]
-        seen.unsaved = d.dirty && saved().nodes.length === 5
-        key(Qt.Key_S, Qt.ControlModifier)
-      } },
-      { ready: function() { return !d.dirty }, then: function() { var doc = saved(); seen.saved = [doc.nodes.length, doc.nodes[5].spec.text, doc.nodes[5].dx] } },`);
-    assert.deepEqual(seen, { added: "wallpaper clock date password status label", picked: "label", nudged: [2, seen.nudged[1]], undone: "Locked", unmoved: 0,
-      redone: ["Hello", 2], unsaved: true, saved: [6, "Hello", 2] });
-  });
-
-  test("a drag with the mouse moves the piece under it, and one undo puts it back", async () => {
-    const seen = await run(`
-      { ready: function() { return d.stage.rectOf(1).w > 0 }, then: function() {
-        var before = d.stage.rectOf(1)
-        drag(1, 300, -120)
-        var after = d.stage.rectOf(1)
-        seen.picked = d.primary.kind
-        seen.moved = [Math.abs(after.x - before.x - 300) <= 10, Math.abs(after.y - before.y + 120) <= 10]
-        seen.guides = d.guides.length
-        seen.others = d.nodes[2].dx
-        key(Qt.Key_Z, Qt.ControlModifier)
-        seen.back = [d.nodes[1].dx, d.nodes[1].dy]
-      } },`);
-    assert.deepEqual(seen, { picked: "clock", moved: [true, true], guides: 0, others: 0, back: [0, -170] });
-  });
-
-  test("unsaved changes need a second Escape, and nothing of them reaches the file", async () => {
-    const seen = await run(`
-      { ${always}, then: function() {
-        d.select(["n2"])
-        key(Qt.Key_Delete)
-        seen.left = kinds()
-        key(Qt.Key_Escape)
-        seen.warned = ex.designing && d.confirmDiscard
-        key(Qt.Key_Escape)
-        seen.closed = !ex.designing
-        seen.file = saved().nodes.length
-      } },`);
-    assert.deepEqual(seen, { left: "wallpaper date password status", warned: true, closed: true, file: 5 });
-  });
-
-  const drawing = `
-    { ${always}, then: function() {
-      seen.area = function() { return find(d, function(item) { return item.cellAt !== undefined }) }
-      seen.cell = function(r, c) {
-        var area = seen.area()
-        input.mousePress(area, (c + 0.5) * area.width / d.artCols, (r + 0.5) * area.height / d.artRows, Qt.LeftButton, Qt.NoModifier, -1)
-        return area
-      }
-      d.addNode("ttfx", 900, 400)`;
-
-  test("a drawing takes a stroke of the mouse, Enter keeps it and Escape drops it", async () => {
-    const seen = await run(`${drawing}
-      d.setProp("art", "\\u2588")
-      d.openArtEditor("art", "\\u2588")
-    } },
-    { ready: function() { var area = seen.area(); return area && area.width > 0 }, then: function() {
-      var area = seen.cell(1, 0)
-      input.mouseMove(area, 1.5 * area.width / d.artCols, 1.5 * area.height / d.artRows, -1, Qt.LeftButton, Qt.NoModifier)
-      input.mouseRelease(area, 1.5 * area.width / d.artCols, 1.5 * area.height / d.artRows, Qt.LeftButton, Qt.NoModifier, -1)
-      key(Qt.Key_Return)
-            seen.kept = d.primary.spec.art
-      d.openArtEditor("art", d.primary.spec.art)
-    } },
-    { ready: function() { return seen.area() !== null }, then: function() {
-      d.artFill(true)
-      key(Qt.Key_Escape)
-      seen.dropped = [d.artEditing, d.primary.spec.art, ex.designing]
-    } },`);
-    const art = "█\n██";
-    assert.deepEqual(seen, { kept: art, dropped: [false, art, true] });
-  });
-
-  test("a resize of a large drawing builds only the new cells, a stroke checks one row, and each answers within 100 ms", async () => {
-    const seen = await run(`${drawing}
-      var line = "\\u2588".repeat(92), lines = []
-      for (var i = 0; i < 46; i++) lines.push(line)
-      d.openArtEditor("art", lines.join("\\n"))
-    } },
-    { ready: function() { var area = seen.area(); return area && area.width > 0 }, then: function() {
-      function fresh(item, mark) {
-        var count = item.objectName === "known" ? 0 : 1
-        if (mark) item.objectName = "known"
-        for (var i = 0; i < item.children.length; i++) count += fresh(item.children[i], mark)
-        return count
-      }
-      function fastest(act) {
-        var best = Infinity
-        for (var i = 0; i < 5 && best >= ${tapLimitMs}; i++) { var at = Date.now(); act(i); best = Math.min(best, Date.now() - at) }
-        return best
-      }
-      var cells = seen.area().parent
-      seen.all = fresh(cells, true)
-      tap(text("Wider"))
-      seen.wider = [d.artCols, d.artRows, fresh(cells, true)]
-      tap(text("Taller"))
-      seen.taller = [d.artCols, d.artRows, fresh(cells, true)]
-      tap(text("Shorter")); tap(text("Narrower"))
-      seen.smaller = [d.artCols, d.artRows, fresh(cells, true)]
-      d.artChecks.length = 0
-      d.artSet(3, 5, false)
-      seen.checks = d.artChecks.length
-      seen.ms = [fastest(function(i) { d.artResize(i % 2 ? -4 : 4, i % 2 ? -2 : 2) }), fastest(function() { d.artInvert() }), fastest(function(i) { d.artSet(9, i, !d.artGrid[9][i]) })]
-    } },`, [
-      ["Designer.qml", "  property var artGrid: []\n", "  property var artGrid: []\n  property var artChecks: []\n"],
-      ["DesignerArtEditor.qml", "color: artRow.line &&", "color: designer.artChecks.push(0) && artRow.line &&"],
-    ]);
-    const { all, wider, taller, smaller, checks, ms } = seen;
-    const atMost = (count, baseline) => assert.ok(count <= baseline * 1.05, `${count} is more than 5% above ${baseline}`);
-    assert.ok(all > 92 * 46);
-    assert.deepEqual([wider.slice(0, 2), taller.slice(0, 2), smaller], [[96, 46], [96, 48], [92, 46, 0]]);
-    atMost(wider[2], 4 * 46);
-    atMost(taller[2], 2 * 96 + 2 * 2);
-    atMost(checks, 92);
-    for (const time of ms) assert.ok(time < tapLimitMs, `a tap took ${time} ms`);
-  });
+test("corners are whole pixels from 0 to 24, and junk gets the default", () => {
+  assert.equal(X.clampCorners(3.6), 4);
+  assert.equal(X.clampCorners("12"), 12);
+  assert.equal(X.clampCorners(-5), 0);
+  assert.equal(X.clampCorners(24.4), 24);
+  assert.equal(X.clampCorners(25), 24);
+  assert.equal(X.clampCorners("abc"), X.DEFAULT_CORNERS);
+  assert.equal(X.clampCorners(undefined), 6);
 });
 
-const countedPieces = [
-  ["DesignerStage.qml", "  property var nodes: []\n", "  property var nodes: []\n  property int builds: 0\n  property int plays: 0\n  readonly property alias pieces: repeater\n"],
-  ["DesignerStage.qml", "    delegate: DesignerNode {\n", "    delegate: DesignerNode {\n      Component.onCompleted: board.builds++\n"],
-];
+test("each anchor names its column and row of the 3 by 3 grid", () => {
+  X.ANCHORS.forEach((anchor, i) => {
+    assert.equal(X.anchorCol(anchor), i % 3, anchor);
+    assert.equal(X.anchorRow(anchor), Math.floor(i / 3), anchor);
+    assert.equal(X.anchorFor(i % 3, Math.floor(i / 3)), anchor);
+  });
+  assert.equal(X.anchorCol("nonsense"), 1);
+  assert.equal(X.anchorRow("nonsense"), 1);
+});
 
-describe("the pieces on the canvas of the visual designer", { concurrency: true, skip: quickshellSkip }, () => {
-  const edits = [
-    ["add a piece", "d.addNode('label', 900, 400)", 1],
-    ["add a background", "d.addNode('color', 0, 0)", 1],
-    ["duplicate two", "d.select(['n2', 'n5']); d.duplicateSelected()", 2],
-    ["to the front", "d.select(['n3']); d.restack(2)", 0],
-    ["one down", "d.select(['n4']); d.restack(-1)", 0],
-    ["to the back", "d.select(['n6', 'n7']); d.restack(-2)", 0],
-    ["remove two", "d.select(['n2', 'n9']); d.removeSelected()", 0],
-    ["undo the removal", "d.undo()", 2],
-    ["undo the restack", "d.undo()", 0],
-    ["redo the restack", "d.redo()", 0],
-    ["change a text", "d.select(['n1']); d.setProp('text', 'Changed'); d.setGeometry('dx', 77); d.setAnchor('topLeft')", 0],
-    ["undo the anchor", "d.undo()", 0],
-    ["undo the place", "d.undo()", 0],
-    ["undo the text", "d.undo()", 0],
-    ["redo the text", "d.redo()", 0],
+test("a drop point picks the anchor of the screen third it lands in", () => {
+  assert.equal(X.anchorAt(299, 199, 900, 600), "topLeft");
+  assert.equal(X.anchorAt(300, 200, 900, 600), "center");
+  assert.equal(X.anchorAt(600, 400, 900, 600), "center");
+  assert.equal(X.anchorAt(601, 401, 900, 600), "bottomRight");
+  assert.equal(X.anchorAt(450, 10, 900, 600), "top");
+  assert.equal(X.anchorAt(10, 590, 900, 600), "bottomLeft");
+  assert.equal(X.anchorAt(890, 300, 900, 600), "right");
+});
+
+test("an offset from each anchor places the node edge where the anchor says", () => {
+  assert.equal(X.xFor(node({ anchor: "topLeft", dx: 30 }), 100, W), 30);
+  assert.equal(X.xFor(node({ anchor: "right", dx: -30 }), 100, W), W - 130);
+  assert.equal(X.xFor(node({ anchor: "top", dx: 10 }), 100, W), (W - 100) / 2 + 10);
+  assert.equal(X.yFor(node({ anchor: "topRight", dy: 40 }), 50, H), 40);
+  assert.equal(X.yFor(node({ anchor: "bottom", dy: -20 }), 50, H), H - 70);
+  assert.equal(X.yFor(node({ anchor: "left", dy: -5 }), 50, H), (H - 50) / 2 - 5);
+});
+
+test("dxFor and dyFor invert xFor and yFor for every anchor", () => {
+  for (const anchor of X.ANCHORS) {
+    const n = node({ anchor, dx: 0, dy: 0 });
+    n.dx = X.dxFor(anchor, 333, 120, W);
+    n.dy = X.dyFor(anchor, 222, 80, H);
+    assert.equal(X.xFor(n, 120, W), 333, anchor);
+    assert.equal(X.yFor(n, 80, H), 222, anchor);
+  }
+});
+
+test("re-anchoring keeps the node on the same pixels", () => {
+  for (const from of X.ANCHORS) for (const to of X.ANCHORS) {
+    const n = node({ anchor: from, dx: 40, dy: -30 });
+    const x = X.xFor(n, 200, W), y = X.yFor(n, 100, H);
+    assert.equal(X.reanchor(n, to, 200, 100, W, H), n);
+    assert.equal(n.anchor, to);
+    assert.equal(X.xFor(n, 200, W), x, from + " to " + to);
+    assert.equal(X.yFor(n, 100, H), y, from + " to " + to);
+  }
+  const odd = X.reanchor(node({ anchor: "topLeft", dx: 0, dy: 0 }), "center", 101, 51, W, H);
+  assert.ok(Number.isInteger(odd.dx) && Number.isInteger(odd.dy));
+});
+
+test("kinds answer what they are, and an unknown kind is none of it", () => {
+  assert.equal(X.kind("nope"), null);
+  assert.equal(X.kind("clock").name, X.kindName("clock"));
+  assert.equal(X.kindName("nope"), "nope");
+  assert.equal(X.isFill({ kind: "wallpaper" }), true);
+  assert.equal(X.isFill({ kind: "clock" }), false);
+  assert.equal(X.isInput({ kind: "password" }), true);
+  assert.equal(X.isInput({ kind: "dots" }), true);
+  assert.equal(X.isInput({ kind: "label" }), false);
+  assert.equal(X.isSized({ kind: "panel" }), true);
+  assert.equal(X.isSized({ kind: "date" }), false);
+  assert.equal(X.isSquare({ kind: "avatar" }), true);
+  assert.equal(X.isSquare({ kind: "panel" }), false);
+  for (const check of ["isFill", "isInput", "isSized", "isSquare"]) {
+    assert.equal(X[check](null), false, check);
+    assert.equal(X[check]({ kind: "nope" }), false, check);
+  }
+});
+
+test("the palette of a group lists its kinds sorted by name", () => {
+  const text = X.paletteFor("Text");
+  assert.ok(text.length > 1);
+  assert.ok(text.every((p) => p.kind.group === "Text"));
+  const names = text.map((p) => p.kind.name);
+  assert.deepEqual(plain(names), plain(names).sort((a, b) => a.localeCompare(b)));
+  assert.deepEqual(plain(X.paletteFor("Nothing")), []);
+});
+
+test("a new node copies its kind's defaults and never shares them", () => {
+  assert.equal(X.newNode("nope", "n1"), null);
+  const pw = X.newNode("password", "n7");
+  assert.deepEqual(plain(pw), { id: "n7", kind: "password", anchor: "center", dx: 0, dy: 0, w: 400, h: 60,
+    spec: plain(X.KINDS.password.spec) });
+  pw.spec.placeholder = "changed";
+  assert.notEqual(X.KINDS.password.spec.placeholder, "changed");
+  const clock = X.newNode("clock", "n1");
+  assert.equal(clock.w, 0);
+  assert.equal(clock.h, 0);
+});
+
+test("ids are the first free nN", () => {
+  assert.equal(X.nextId({ nodes: [] }), "n1");
+  assert.equal(X.nextId({ nodes: [{ id: "n1" }, { id: "n3" }] }), "n2");
+  assert.equal(X.nextIdFrom(["n1", "n2", "n4"]), "n3");
+  assert.equal(X.nextIdFrom([]), "n1");
+});
+
+test("an empty layout has the defaults, and the starter one can unlock", () => {
+  assert.deepEqual(plain(X.emptyDoc()), { v: 1, name: "My Layout", corners: 6, nodes: [] });
+  assert.equal(X.emptyDoc("Mine").name, "Mine");
+  const doc = X.starterDoc("Start");
+  assert.equal(doc.name, "Start");
+  assert.deepEqual(plain(doc.nodes.map((n) => [n.id, n.kind, n.anchor, n.dx, n.dy])), [
+    ["n1", "wallpaper", "center", 0, 0],
+    ["n2", "clock", "center", 0, -170],
+    ["n3", "date", "center", 0, -60],
+    ["n4", "password", "center", 0, 40],
+    ["n5", "status", "center", 0, 110],
+  ]);
+  assert.match(X.generate(doc, "lock-explorer"), /inputItem: n4\.inputItem/);
+});
+
+test("a name loses control and line break characters, and an empty one gets the default", () => {
+  assert.equal(X.cleanName("  Hi\nthere x\u0007  "), "Hi there x");
+  assert.equal(X.cleanName("a".repeat(100)).length, 80);
+  assert.equal(X.cleanName(" \t "), "My Layout");
+  assert.equal(X.cleanName(null), "My Layout");
+});
+
+test("validate refuses what is not a layout", () => {
+  assert.equal(X.validate(null), null);
+  assert.equal(X.validate("text"), null);
+  assert.equal(X.validate({ nodes: "x" }), null);
+  assert.equal(X.validate({}), null);
+});
+
+test("validate drops unknown kinds and repairs every field of a node", () => {
+  const out = X.validate(doc({
+    name: "Bad\nname", corners: 99,
+    nodes: [
+      { id: "n1", kind: "nope" },
+      { id: "n2", kind: "clock", anchor: "middle", dx: "4.6", dy: "x", w: -10, h: 12.4, spec: "junk" },
+      { id: "n3", kind: "panel", anchor: "bottomRight", dx: -20.5, dy: -9.5, w: 300, h: 200, spec: { color: "accent" } },
+      null,
+    ],
+  }));
+  assert.equal(out.v, 1);
+  assert.equal(out.name, "Bad name");
+  assert.equal(out.corners, 24);
+  assert.deepEqual(plain(out.nodes), [
+    { id: "n2", kind: "clock", anchor: "center", dx: 5, dy: 0, w: 0, h: 12, spec: plain(X.KINDS.clock.spec) },
+    { id: "n3", kind: "panel", anchor: "bottomRight", dx: -20, dy: -9, w: 300, h: 200, spec: { color: "accent" } },
+  ]);
+});
+
+test("validate gives a bad or repeated id one that no other node claims", () => {
+  const out = X.validate(doc({ nodes: [
+    { id: "n2; Item {}", kind: "label" },
+    { id: "n1", kind: "label" },
+    { id: "n1", kind: "label" },
+    { id: "n9999999", kind: "label" },
+    { id: "n3", kind: "label" },
+  ] }));
+  const ids = out.nodes.map((n) => n.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.every((id) => /^n[0-9]{1,6}$/.test(id)));
+  assert.equal(ids[1], "n1");
+  assert.equal(ids[4], "n3");
+  assert.equal(ids[0], "n2");
+});
+
+test("a canvas node becomes a plain record, with nodeId before id", () => {
+  const spec = { a: { b: 1 } };
+  const p = X.plainNode({ nodeId: "n4", id: "ignored", kind: "clock", anchor: "top", dx: 1.6, dy: NaN, w: 9.4, h: 2.5, spec });
+  assert.deepEqual(plain(p), { id: "n4", kind: "clock", anchor: "top", dx: 2, dy: 0, w: 9, h: 3, spec: { a: { b: 1 } } });
+  spec.a.b = 2;
+  assert.equal(p.spec.a.b, 1);
+  assert.equal(X.plainNode({ nodeId: "", id: "n8", kind: "clock" }).id, "n8");
+  assert.equal(X.plainNode({ id: "n8", kind: "clock" }).id, "n8");
+  assert.deepEqual(plain(X.plainNode({ id: "n8", kind: "clock" }).spec), {});
+  assert.deepEqual(plain(X.idsOf([{ nodeId: "n2", id: "x" }, { nodeId: "", id: "n5" }, { id: "n6" }])), ["n2", "n5", "n6"]);
+  assert.deepEqual(plain(X.idsOf(null)), []);
+});
+
+test("docOf builds a layout from canvas nodes", () => {
+  const doc = X.docOf([{ nodeId: "n1", kind: "clock", anchor: "center", dx: 0, dy: 0, w: 0, h: 0 }], "", 30);
+  assert.equal(doc.name, "My Layout");
+  assert.equal(doc.corners, 24);
+  assert.equal(doc.v, 1);
+  assert.equal(doc.nodes.length, 1);
+  assert.equal(X.docOf(null, "x", 3).nodes.length, 0);
+});
+
+test("a generated file reads back as the layout it was made from", () => {
+  const doc = X.starterDoc("Round trip");
+  doc.corners = 11;
+  doc.nodes[1].anchor = "topRight";
+  doc.nodes[1].dx = -50;
+  const text = X.generate(doc, "lock-explorer");
+  assert.deepEqual(plain(X.parse(text)), plain(X.validate(doc)));
+  assert.equal(X.serialize(doc), JSON.stringify(doc));
+});
+
+test("parse finds the layout line only near the top and only when it is valid", () => {
+  const line = "// " + X.MARKER + JSON.stringify(X.emptyDoc("Near"));
+  assert.equal(X.parse(line).name, "Near");
+  assert.equal(X.parse("\n".repeat(39) + line).name, "Near");
+  assert.equal(X.parse("\n".repeat(40) + line), null);
+  assert.equal(X.parse("// " + X.MARKER + "{broken"), null);
+  assert.equal(X.parse("// " + X.MARKER + '{"nodes": 3}'), null);
+  assert.equal(X.parse("import QtQuick\nItem {}"), null);
+  assert.equal(X.parse(undefined), null);
+});
+
+test("generate writes each node with its anchors, size and spec", () => {
+  const gen = doc({ name: "Gen", corners: 9, nodes: [
+    { id: "n1", kind: "wallpaper", anchor: "topLeft", dx: 5, dy: 5 },
+    { id: "n2", kind: "panel", anchor: "topLeft", dx: 12, dy: 34, w: 300, h: 200, spec: { color: "accent" } },
+    { id: "n3", kind: "avatar", anchor: "bottomRight", dx: -16, dy: -18, w: 90, h: 90 },
+    { id: "n4", kind: "clock", anchor: "center", dx: 7, dy: -8 },
+  ] });
+  const lines = X.generate(gen, "my-plugin").split("\n");
+  const block = (id) => {
+    const at = lines.indexOf("    id: " + id);
+    return lines.slice(at, lines.indexOf("  }", at));
+  };
+  assert.ok(lines.includes('import "../plugins/my-plugin/designs"'));
+  assert.ok(lines.includes("  chromeRadius: 9"));
+  assert.ok(lines.includes("  inputItem: fallbackInput"));
+  assert.ok(lines.some((l) => l.startsWith("  LockInput { id: fallbackInput;")));
+  assert.deepEqual(block("n1"), ["    id: n1", "    lock: lock", '    kind: "wallpaper"', "    fillParent: true",
+    "    spec: (" + JSON.stringify(X.KINDS.wallpaper.spec) + ")"]);
+  assert.deepEqual(block("n2"), ["    id: n2", "    lock: lock", '    kind: "panel"',
+    "    anchors.left: parent.left", "    anchors.leftMargin: 12",
+    "    anchors.top: parent.top", "    anchors.topMargin: 34",
+    "    fixedWidth: 300", "    fixedHeight: 200", '    spec: ({"color":"accent"})']);
+  assert.deepEqual(block("n3").slice(3, 8), [
+    "    anchors.right: parent.right", "    anchors.rightMargin: 16",
+    "    anchors.bottom: parent.bottom", "    anchors.bottomMargin: 18",
+    "    fixedWidth: 90"]);
+  assert.ok(!block("n3").some((l) => l.includes("fixedHeight")));
+  assert.deepEqual(block("n4").slice(3, 7), [
+    "    anchors.horizontalCenter: parent.horizontalCenter", "    anchors.horizontalCenterOffset: 7",
+    "    anchors.verticalCenter: parent.verticalCenter", "    anchors.verticalCenterOffset: -8"]);
+  assert.ok(!block("n4").some((l) => l.includes("fixed")));
+  assert.equal(lines.filter((l) => l === "  DesignerItem {").length, 4);
+  assert.equal(lines[lines.length - 1], "");
+  assert.equal(lines[lines.length - 2], "}");
+});
+
+test("generate takes the first input as the field and leaves the fallback out", () => {
+  const text = X.generate(doc({ name: "In", nodes: [
+    { id: "n1", kind: "label" }, { id: "n2", kind: "dots" }, { id: "n3", kind: "password" },
+  ] }), "p");
+  assert.match(text, /inputItem: n2\.inputItem/);
+  assert.doesNotMatch(text, /fallbackInput/);
+});
+
+test("generate indents custom QML and keeps a line break out of the name comment", () => {
+  const text = X.generate(doc({ name: "Evil\nItem { }", nodes: [
+    { id: "n1", kind: "custom", spec: { qml: "Text {\n\n  text: \"hi\"\n}" } },
+  ] }), "p");
+  const lines = text.split("\n");
+  assert.equal(lines[0], "// Evil Item { } — made with the lock screen designer.");
+  const at = lines.indexOf("    id: n1");
+  const body = lines.slice(at, lines.indexOf("  }", at));
+  assert.deepEqual(body.slice(-4), ["    Text {", "", '      text: "hi"', "    }"]);
+  assert.ok(!body.some((l) => l.startsWith("    spec:")));
+});
+
+test("generate of something that is no layout still gives a lock screen", () => {
+  const text = X.generate(null, "p");
+  assert.match(text, /^\/\/ My Layout — made/);
+  assert.match(text, /chromeRadius: 0\n/);
+  assert.match(text, /inputItem: fallbackInput/);
+  assert.doesNotMatch(text, /DesignerItem/);
+});
+
+test("a component keeps its nodes relative to the group's top-left corner", () => {
+  assert.equal(X.makeComponent("x", [], []), null);
+  assert.equal(X.makeComponent("x", null, []), null);
+  const nodes = [
+    { nodeId: "n1", kind: "panel", anchor: "center", dx: 0, dy: 0, w: 300, h: 200 },
+    { nodeId: "n2", kind: "clock", anchor: "top", dx: 0, dy: 0, w: 0, h: 0 },
   ];
-
-  test("a step builds only the pieces that are new, and the canvas is the same as one that is built from the file", async () => {
-    const seen = await run(`
-      { ${always}, then: function() {
-        var doc = Layout.emptyDoc("Many pieces")
-        var kinds = ["label", "clock", "panel", "line", "month"]
-        for (var i = 0; i < 15; i++) {
-          var node = Layout.newNode(kinds[i % kinds.length], Layout.nextId(doc))
-          node.dx = i * 9
-          doc.nodes.push(node)
-        }
-        d.adopt(Layout.generate(doc, ex.pluginId))
-        seen.canvas = function() {
-          var order = []
-          for (var i = 0; i < d.stage.pieces.count; i++) order.push(d.stage.pieces.itemAt(i))
-          var drawn = d.stage.pieces.parent.children
-          var onTop = []
-          for (var c = 0; c < drawn.length; c++) if (order.indexOf(drawn[c]) !== -1) onTop.push(order.indexOf(drawn[c]))
-          return JSON.stringify([onTop, order.map(function(item, at) { return [item.node.nodeId, item.node.kind, item.node.spec, d.stage.rectOf(at)] })])
-        }
-        seen.built = []
-        seen.different = []
-        seen.docs = []
-      } },
-${edits.map(([name, act]) => `
-      { ${always}, then: function() { seen.before = d.stage.builds; ${act}; seen.built.push(d.stage.builds - seen.before) } },
-      { ${always}, then: function() { seen.kept = seen.canvas(); seen.docs.push(JSON.stringify(d.currentDoc())); seen.step = { undo: d.undoStack, redo: d.redoStack }
-        d.adopt(Layout.generate(d.currentDoc(), ex.pluginId)) } },
-      { ${always}, then: function() { if (seen.canvas() !== seen.kept) seen.different.push("${name}")
-        d.undoStack = seen.step.undo; d.redoStack = seen.step.redo } },`).join("")}
-      { ${always}, then: function() {
-        var same = seen.docs.map(function(doc) { return seen.docs.indexOf(doc) })
-        seen = { built: seen.built, different: seen.different, same: same, text: d.nodeById("n1").spec.text, pieces: d.nodes.length }
-      } },`, countedPieces);
-    assert.deepEqual(seen, { built: edits.map(([, , built]) => built), different: [], same: [0, 1, 2, 3, 4, 5, 6, 5, 4, 5, 10, 11, 12, 5, 12], text: "Changed", pieces: 19 });
-  });
-
-  test("a text effect still plays once after each step that adds, removes, restacks or undoes", async () => {
-    const steps = [["d.addNode('label', 300, 300)", 1], ["d.restack(-2)", 1], ["d.removeSelected()", 1], ["d.undo()", 1],
-      ["d.select(['n6']); d.removeSelected()", 1], ["d.undo()", 0]];
-    const seen = await run(`
-      { ${always}, then: function() { seen.plays = []; start(); d.addNode("ttfx", 900, 400) } },
-${steps.map(([act, plays]) => `
-      { ready: function() { return settled(${plays}) }, then: function() { seen.plays.push(d.stage.plays - seen.before); start(); ${act} } },`).join("")}
-      { ready: function() { return settled(1) }, then: function() { seen.plays.push(d.stage.plays - seen.before) } },
-      { ${always}, then: function() { seen = { plays: seen.plays } } },`, [...countedPieces,
-      ["designs/TtfxText.qml", "    proc.running = true\n", "    proc.running = true\n    for (var up = parent; up; up = up.parent) if (up.plays !== undefined) { up.plays++; break }\n"]]);
-    assert.deepEqual(seen, { plays: [1, 1, 1, 1, 1, 0, 1] });
-  });
+  const comp = X.makeComponent("", nodes, [{ x: 100, y: 50, w: 300, h: 200 }, { x: 150.4, y: 20, w: 120.6, h: 40 }]);
+  assert.equal(comp.name, "Component");
+  assert.equal(comp.v, 1);
+  assert.equal(comp.w, 300);
+  assert.equal(comp.h, 230);
+  assert.deepEqual(plain(comp.nodes.map((n) => [n.id, n.rx, n.ry, n.rw, n.rh])), [["n1", 0, 30, 300, 200], ["n2", 50, 0, 121, 40]]);
+  assert.equal(X.makeComponent("Card", nodes, [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: 1, h: 1 }]).name, "Card");
 });
 
-describe("the file of the visual designer", () => {
-  const pluginId = "io.github.sirjul1337.lock-explorer";
+test("a component slug is lowercase words joined by dashes", () => {
+  assert.equal(X.componentSlug("  Glass Card #2! "), "glass-card-2");
+  assert.equal(X.componentSlug("--"), "component");
+  assert.equal(X.componentSlug(undefined), "component");
+});
 
-  test("a layout with every piece comes back from its file as it was", () => {
-    const doc = D.emptyDoc("Every piece");
-    for (const kind of Object.keys(D.KINDS)) doc.nodes.push({ ...D.newNode(kind, D.nextId(doc)), anchor: "bottomRight", dx: -12, dy: -34 });
-    assert.deepEqual(plain(D.parse(D.generate(doc, pluginId))), plain(doc));
-  });
+test("an instantiated component lands at the drop point with fresh ids", () => {
+  const comp = { w: 300, h: 100, nodes: [
+    { id: "n1", kind: "panel", anchor: "top", dx: 1, dy: 1, w: 300, h: 100, rx: 0, ry: 0, rw: 300, rh: 100, spec: {} },
+    { id: "n2", kind: "gone", rx: 0, ry: 0 },
+    { id: "n3", kind: "clock", w: 0, h: 0, rx: 20, ry: 10, rw: 80, rh: 40, spec: {} },
+  ] };
+  const taken = ["n1", "n2"];
+  const made = X.instantiate(taken, comp, 1500, 900, W, H);
+  assert.deepEqual(taken, ["n1", "n2"]);
+  assert.deepEqual(plain(made.map((n) => n.id)), ["n3", "n4"]);
+  for (const n of made) {
+    assert.equal(n.anchor, "bottomRight");
+    for (const k of ["rx", "ry", "rw", "rh"]) assert.ok(!(k in n), k);
+  }
+  assert.equal(X.xFor(made[0], 300, W), 1500);
+  assert.equal(X.yFor(made[0], 100, H), 900);
+  assert.equal(X.xFor(made[1], 80, W), 1520);
+  assert.equal(X.yFor(made[1], 40, H), 910);
+  assert.equal(X.instantiate(null, { nodes: [{ kind: "clock" }] }, 0, 0, W, H)[0].anchor, "topLeft");
+  assert.deepEqual(plain(X.instantiate([], {}, 0, 0, W, H)), []);
+});
 
-  test("a name or an id from a file cannot add code to the design", () => {
-    const doc = D.starterDoc("x\nItem { } Item { }");
-    doc.nodes[1].id = "n2; Item { }";
-    doc.nodes[2].id = "n1";
-    doc.nodes[3].kind = "unknown\" Item { }";
-    doc.nodes[4].anchor = "nowhere";
-    const source = D.generate(doc, pluginId);
-    assert.equal(source.split("\n")[0], "// x Item { } Item { } — made with the lock screen designer.");
-    assert.doesNotMatch(source, /^\s*Item/m);
-    const ids = [...source.matchAll(/^ {4}id: (.*)$/gm)].map((match) => match[1]);
-    assert.equal(ids.length, 4);
-    assert.equal(new Set(ids).size, 4);
-    for (const id of ids) assert.match(id, /^n[0-9]+$/);
-    assert.match(source, /inputItem: fallbackInput/);
-  });
+test("a small layout generates exactly this design file", () => {
+  const layout = { v: 1, name: "Tiny", corners: 3, nodes: [
+    { id: "n1", kind: "label", anchor: "top", dx: 0, dy: 40, w: 0, h: 0, spec: { text: "Hi" } },
+    { id: "n2", kind: "custom", anchor: "bottomLeft", dx: 10, dy: -10, w: 200, h: 50, spec: { qml: "Item {\n\n}" } },
+  ] };
+  assert.equal(X.generate(doc(layout), "lock-explorer"), [
+    "// Tiny — made with the lock screen designer.",
+    "// Open it there again with E in the explorer (omarchy-shell lock explore).",
+    "// Everything below the layout line is generated from it: edit the code by",
+    "// hand and the next save from the designer replaces it.",
+    "// designer:1:" + JSON.stringify(layout),
+    "import QtQuick",
+    "import QtQuick.Effects",
+    "import qs.Commons",
+    "import qs.Commons as Commons",
+    'import "../plugins/lock-explorer/designs"',
+    "",
+    "DesignBase {",
+    "  id: lock",
+    "  chromeRadius: 3",
+    "  inputItem: fallbackInput",
+    "",
+    "  MouseArea {",
+    "    anchors.fill: parent",
+    "    hoverEnabled: true",
+    "    onClicked: { lock.wakeRequested(); lock.forcePasswordFocus() }",
+    "    onPositionChanged: lock.wakeRequested()",
+    "  }",
+    "",
+    "  // No input component in the layout — this keeps the screen unlockable.",
+    "  LockInput { id: fallbackInput; lock: lock; anchors.centerIn: parent; width: 1; height: 1; opacity: 0 }",
+    "",
+    "  // Text",
+    "  DesignerItem {",
+    "    id: n1",
+    "    lock: lock",
+    '    kind: "label"',
+    "    anchors.horizontalCenter: parent.horizontalCenter",
+    "    anchors.horizontalCenterOffset: 0",
+    "    anchors.top: parent.top",
+    "    anchors.topMargin: 40",
+    '    spec: ({"text":"Hi"})',
+    "  }",
+    "",
+    "  // Custom QML",
+    "  DesignerItem {",
+    "    id: n2",
+    "    lock: lock",
+    '    kind: "custom"',
+    "    anchors.left: parent.left",
+    "    anchors.leftMargin: 10",
+    "    anchors.bottom: parent.bottom",
+    "    anchors.bottomMargin: 10",
+    "    fixedWidth: 200",
+    "    fixedHeight: 50",
+    "",
+    "    Item {",
+    "",
+    "    }",
+    "  }",
+    "}",
+    "",
+  ].join("\n"));
+});
 
-  test("a file without a layout, or with a broken one, is refused", () => {
-    for (const source of ["", "import QtQuick\nItem { }\n", `// ${D.MARKER}{"nodes":`, `// ${D.MARKER}{"nodes":5}`, `// ${D.MARKER}null`]) assert.equal(D.parse(source), null);
-  });
+test("an input as the first node is the field, and a one pixel size is still written", () => {
+  const text = X.generate(doc({ nodes: [
+    { id: "n1", kind: "password" }, { id: "n2", kind: "line", w: 1, h: 1 },
+  ] }), "p");
+  assert.match(text, /inputItem: n1\.inputItem/);
+  assert.match(text, /fixedWidth: 1\n    fixedHeight: 1\n/);
+});
 
-  test("a new anchor keeps a piece where it is", () => {
-    for (const from of D.ANCHORS)
-      for (const to of D.ANCHORS) {
-        const node = { anchor: from, dx: 14, dy: -22 };
-        const at = [D.xFor(node, 200, 1920), D.yFor(node, 60, 1080)];
-        D.reanchor(node, to, 200, 60, 1920, 1080);
-        assert.deepEqual([node.anchor, D.xFor(node, 200, 1920), D.yFor(node, 60, 1080)], [to, ...at]);
-      }
-  });
+test("short names, slugs and node ids of one character are kept", () => {
+  assert.equal(X.cleanName("A"), "A");
+  assert.equal(X.componentSlug("A"), "a");
+  assert.equal(X.plainNode({ nodeId: "7", id: "n8", kind: "clock" }).id, "7");
+  assert.deepEqual(plain(X.idsOf([{ nodeId: "7", id: "n8" }])), ["7"]);
+});
 
-  test("a saved component comes back with its pieces in the same places to each other", () => {
-    const nodes = [D.newNode("panel", "n1"), D.newNode("label", "n2")];
-    const rects = [{ x: 100, y: 200, w: 460, h: 300 }, { x: 150, y: 260, w: 80, h: 30 }];
-    const made = D.instantiate(["n1", "n2"], D.makeComponent("Card", nodes, rects), 700, 400, 1920, 1080);
-    assert.deepEqual(plain(made.map((node) => node.id)), ["n3", "n4"]);
-    const at = made.map((node, i) => [D.xFor(node, rects[i].w, 1920), D.yFor(node, rects[i].h, 1080)]);
-    assert.deepEqual(plain(at), [[700, 400], [750, 460]]);
-  });
+test("validate keeps ids of several digits and replaces a bare n", () => {
+  const out = X.validate(doc({ nodes: [{ id: "n10", kind: "label" }, { id: "n", kind: "label" }] }));
+  assert.deepEqual(plain(out.nodes.map((n) => n.id)), ["n10", "n1"]);
+});
+
+test("missing or junk numbers in a node become 0", () => {
+  const v = X.validate(doc({ nodes: [{ id: "n1", kind: "label", dx: "x", w: "y" }] })).nodes[0];
+  assert.deepEqual([v.dx, v.dy, v.w, v.h], [0, 0, 0, 0]);
+  const p = X.plainNode({ id: "n1", kind: "clock" });
+  assert.deepEqual([p.dx, p.dy, p.w, p.h], [0, 0, 0, 0]);
+});
+
+test("a component's group centre picks the anchor, and its own size beats the rendered one", () => {
+  const at = (x, y, comp) => X.instantiate([], comp, x, y, 1800, 900)[0];
+  assert.equal(at(500, 0, { w: 200, h: 0, nodes: [{ kind: "clock" }] }).anchor, "top");
+  assert.equal(at(0, 250, { w: 0, h: 120, nodes: [{ kind: "clock" }] }).anchor, "left");
+  assert.equal(at(1700, 0, { nodes: [{ kind: "clock" }] }).anchor, "topRight");
+  const bottomRight = { w: 100, h: 100, nodes: [
+    { kind: "line", w: 1, h: 1, rw: 50, rh: 50 },
+    { kind: "clock", w: 0, h: 0 },
+  ] };
+  const [line, clock] = X.instantiate([], bottomRight, 1700, 800, 1800, 900);
+  assert.deepEqual([line.dx, line.dy], [-99, -99]);
+  assert.deepEqual([clock.dx, clock.dy], [-100, -100]);
 });
