@@ -697,13 +697,40 @@ The test measured each setting once, so one pause of the machine failed it.
 It now repeats the round while a setting takes 100 ms or more, at most 6 times.
 A setting that was made slow on purpose still failed the test.
 
+## 29. A fast walk through the designs builds each design once, not three times
+
+| Measure | Before | After |
+|---|---|---|
+| Lock designs built during 10 arrow keys, 30 ms apart | 30 | 10 |
+| The same, with the builds after the last key and new grid cards | 33 | 15 |
+| Processor time of those 10 keys and 0.9 s after them | 100 ms | 70 ms |
+| Time in which the 10 keys block the window, in total | 50 ms | 19 ms |
+| Tests of the previews of the selected design | 0 | 5 |
+
+The times are the median of 5 offscreen runs of each version in turn.
+The load of the machine rose during the runs, and in the last two pairs the blocked time was equal (140 and 138 ms, 104 and 113 ms).
+The counts of builds were the same in every run, so they are the proof.
+
+Three places draw the selected design: the preview panel of the full explorer, the side panel and the full preview.
+Only one of them shows at a time, but each key built the design in all three.
+`SelectedLockHost.qml` now follows the selection at once while it shows.
+While it is hidden, it follows when the selection has not changed for 250 ms.
+When it comes into view before that, it follows at once, so it never shows the design before.
+
+With more than 250 ms between two keys, each key still builds three designs, but the key itself waits for one only.
+The entrance animation of a hidden preview starts 250 ms later than before.
+
+The new tests exposed a defect, which is repaired.
+The side panel drew the default design `card` for each design of the user, in the large preview and in the rows of the list, because it did not pass the list of those designs on.
+
+`tests/selected-previews.test.cjs` fails when 10 keys build more than 10 designs, or when a hidden preview follows more than once.
+It also covers Space, Escape and the change between the two views straight after an arrow key, and a design of the user.
+The first version of these tests failed in 1 of 40 runs, because timers also run between two simulated keys, and a slow machine passed the 250 ms there.
+The tests now use a rest of 1 s, and 120 runs had no failure.
+No test was removed.
+
 ## Open measurements
 
-- Each arrow key in the full explorer builds the selected design three times, and this is the largest win that is left.
-  The builds are for the preview panel, the hidden side panel and the hidden full preview.
-  In a trial where the two hidden ones did not follow the selection, 10 keys went from 36 to 16 builds and from a 133 ms to a 78 ms median of processor time.
-  That trial is not used, because a design that is built only when it shows plays its entrance again, which the user can see.
-  A possible way is to build the hidden ones shortly after the selection rests.
 - A fingerprint, camera or security key check can hang inside Quickshell like the password check in change 25, and nothing starts it again.
   The password still opens the lock then.
   The cause is in the process that Quickshell starts for the check, which stops in a lock wait, and it was not found, because a debugger may not attach on this machine.

@@ -320,9 +320,9 @@ PanelWindow {
     anchors.fill: parent
     visible: root.fullPreview
 
-    LockHost {
+    SelectedLockHost {
       anchors.fill: parent
-      designId: root.selectedDesign ? root.selectedDesign.id : Designs.DEFAULT_ID
+      selectedId: root.selectedDesign ? root.selectedDesign.id : Designs.DEFAULT_ID
       revision: root.service ? root.service.designsRevision : 0
       userDesigns: root.userDesigns
       twelveHour: root.twelveHour

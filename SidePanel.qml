@@ -200,10 +200,11 @@ BorderSurface {
           scale: (previewFrame.width - 2) / side.screenWidth
           transformOrigin: Item.TopLeft
           enabled: false   // never let the preview's input steal keyboard focus
-          LockHost {
+          SelectedLockHost {
             anchors.fill: parent
-            designId: side.explorer.selectedDesign ? side.explorer.selectedDesign.id : side.explorer.activeDesignId
+            selectedId: side.explorer.selectedDesign ? side.explorer.selectedDesign.id : side.explorer.activeDesignId
             revision: side.service ? side.service.designsRevision : 0
+            userDesigns: side.explorer.userDesigns
             twelveHour: side.explorer.twelveHour
             wallpaperBlur: side.explorer.wallpaperBlurValue
             wallpaperDim: side.explorer.wallpaperDimShift
@@ -501,6 +502,7 @@ BorderSurface {
                 stillTextureSize: Qt.size(side.rowThumbWidth, side.rowThumbHeight)
                 designId: row.modelData.id
                 revision: side.service ? side.service.designsRevision : 0
+                userDesigns: side.explorer.userDesigns
                 twelveHour: side.explorer.twelveHour
                 wallpaperBlur: side.explorer.wallpaperBlurValue
                 wallpaperDim: side.explorer.wallpaperDimShift

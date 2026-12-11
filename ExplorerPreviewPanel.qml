@@ -57,9 +57,9 @@ Column {
       transformOrigin: Item.TopLeft
       enabled: false   // never let the preview's input steal keyboard focus
       visible: !root.previewsCoveredByDesigner
-      LockHost {
+      SelectedLockHost {
         anchors.fill: parent
-        designId: root.selectedDesign ? root.selectedDesign.id : root.activeDesignId
+        selectedId: root.selectedDesign ? root.selectedDesign.id : root.activeDesignId
         revision: root.service ? root.service.designsRevision : 0
         userDesigns: root.userDesigns
         twelveHour: root.twelveHour
