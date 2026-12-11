@@ -29,6 +29,17 @@ DesignBase {
   readonly property real webR: Math.min(width, height) * 0.78
   readonly property real spiderX: width * 0.64
   readonly property real spiderTop: -40
+  readonly property real spiderBottom: column.y + fieldAnchor.y - 70
+  readonly property real shakeX: Math.sin(elapsed * 31) * 6 * shake
+  readonly property real shakeY: Math.cos(elapsed * 27) * 4 * shake
+  readonly property real webX: -12 + shakeX
+  readonly property real webY: -12 + shakeY
+  readonly property int spokes: 13
+  readonly property int rings: 12
+
+  function wholePixelsAtAnyScale(size) { return Math.ceil(size / 120) * 120 }
+  function spokeAngle(i) { return (i + 0.5) / spokes * Math.PI / 2 }
+  function ringRadius(j) { return webR * (0.12 + 0.88 * Math.pow(j / rings, 1.25)) }
 
   function rng(seed) {
     var s = seed >>> 0
@@ -73,21 +84,15 @@ DesignBase {
   }
 
   Canvas {
-    id: web
+    id: moonlit
     anchors.fill: parent
     renderStrategy: Canvas.Cooperative
-
-    readonly property int spokes: 13
-    readonly property int rings: 12
-
-    function spokeAngle(i) { return (i + 0.5) / spokes * Math.PI / 2 }
-    function ringRadius(j) { return lock.webR * (0.12 + 0.88 * Math.pow(j / rings, 1.25)) }
-
+    onWidthChanged: requestPaint()
+    onHeightChanged: requestPaint()
     onPaint: {
       var ctx = getContext("2d")
       ctx.reset()
       ctx.clearRect(0, 0, width, height)
-
       // Moonlight from the top right.
       var moon = ctx.createRadialGradient(width * 0.85, -height * 0.1, 20, width * 0.85, -height * 0.1, height * 1.1)
       moon.addColorStop(0, lock.withAlpha(lock.moonlight, 0.22))
@@ -95,17 +100,26 @@ DesignBase {
       moon.addColorStop(1, lock.withAlpha(lock.moonlight, 0))
       ctx.fillStyle = moon
       ctx.fillRect(0, 0, width, height)
+    }
+  }
 
-      // The web, trembling when shaken.
-      var jx = Math.sin(lock.elapsed * 31) * 6 * lock.shake
-      var jy = Math.cos(lock.elapsed * 27) * 4 * lock.shake
-      var ox = -12 + jx, oy = -12 + jy
+  Canvas {
+    id: web
+    width: lock.wholePixelsAtAnyScale(lock.webR * 1.02)
+    height: width
+    renderStrategy: Canvas.Cooperative
+    onWidthChanged: requestPaint()
+    onPaint: {
+      var ctx = getContext("2d")
+      ctx.reset()
+      ctx.clearRect(0, 0, width, height)
+      var ox = lock.webX, oy = lock.webY
       ctx.lineCap = "round"
       ctx.strokeStyle = lock.withAlpha(lock.silk, 0.34)
       ctx.lineWidth = 1.2
       var i, j
-      for (i = 0; i < spokes; i++) {
-        var a = spokeAngle(i)
+      for (i = 0; i < lock.spokes; i++) {
+        var a = lock.spokeAngle(i)
         ctx.beginPath()
         ctx.moveTo(ox, oy)
         ctx.lineTo(ox + Math.cos(a) * lock.webR * 1.02, oy + Math.sin(a) * lock.webR * 1.02)
@@ -113,11 +127,11 @@ DesignBase {
       }
       ctx.strokeStyle = lock.withAlpha(lock.silk, 0.26)
       ctx.lineWidth = 1
-      for (j = 1; j <= rings; j++) {
-        var rr = ringRadius(j)
+      for (j = 1; j <= lock.rings; j++) {
+        var rr = lock.ringRadius(j)
         ctx.beginPath()
-        for (i = 0; i < spokes - 1; i++) {
-          var a0 = spokeAngle(i), a1 = spokeAngle(i + 1), am = (a0 + a1) / 2
+        for (i = 0; i < lock.spokes - 1; i++) {
+          var a0 = lock.spokeAngle(i), a1 = lock.spokeAngle(i + 1), am = (a0 + a1) / 2
           var x0 = ox + Math.cos(a0) * rr, y0 = oy + Math.sin(a0) * rr
           var x1 = ox + Math.cos(a1) * rr, y1 = oy + Math.sin(a1) * rr
           var sag = rr * 0.955
@@ -126,11 +140,24 @@ DesignBase {
         }
         ctx.stroke()
       }
-      // Dew, each drop with a highlight, twinkling in the moonlight.
+    }
+  }
+
+  // Dew, each drop with a highlight, twinkling in the moonlight.
+  Canvas {
+    id: drops
+    width: lock.wholePixelsAtAnyScale(lock.ringRadius(lock.rings - 1))
+    height: width
+    renderStrategy: Canvas.Cooperative
+    onPaint: {
+      var ctx = getContext("2d")
+      ctx.reset()
+      ctx.clearRect(0, 0, width, height)
+      var ox = lock.webX, oy = lock.webY
       var d = lock.dew
       for (var k = 0; k < d.length; k++) {
         var o = d[k]
-        var ang = spokeAngle(o.spoke), rad = ringRadius(o.ring)
+        var ang = lock.spokeAngle(o.spoke), rad = lock.ringRadius(o.ring)
         var dx = ox + Math.cos(ang) * rad, dy = oy + Math.sin(ang) * rad
         var tw = 0.6 + 0.4 * Math.sin(lock.elapsed * 1.7 + o.twinkle)
         ctx.beginPath()
@@ -142,11 +169,25 @@ DesignBase {
         ctx.fillStyle = lock.withAlpha("#ffffff", 0.8 * tw)
         ctx.fill()
       }
+    }
+  }
 
-      // The spider on its thread.
-      var sx = lock.spiderX + Math.sin(lock.elapsed * 1.1) * 6 + jx * 0.5
-      var bottom = fieldAnchor.mapToItem(lock, 0, 0).y - 70
-      var sy = lock.spiderTop + (bottom - lock.spiderTop) * lock.descent
+  // The spider on its thread, in a strip as wide as it sways.
+  Canvas {
+    id: spider
+    readonly property int reach: 52
+    x: lock.wholePixelsAtAnyScale(lock.spiderX - reach) - 120
+    width: lock.wholePixelsAtAnyScale(lock.spiderX + reach) - x
+    height: Math.max(120, lock.wholePixelsAtAnyScale(lock.spiderBottom + 40))
+    renderStrategy: Canvas.Cooperative
+    onPaint: {
+      var ctx = getContext("2d")
+      ctx.reset()
+      ctx.clearRect(0, 0, width, height)
+      ctx.translate(-x, 0)
+      ctx.lineCap = "round"
+      var sx = lock.spiderX + Math.sin(lock.elapsed * 1.1) * 6 + lock.shakeX * 0.5
+      var sy = lock.spiderTop + (lock.spiderBottom - lock.spiderTop) * lock.descent
       ctx.strokeStyle = lock.withAlpha(lock.silk, 0.5)
       ctx.lineWidth = 1
       ctx.beginPath()
@@ -201,9 +242,13 @@ DesignBase {
       lock.idle += dt
       // Left alone, it climbs back up.
       if (lock.idle > 2.5 && lock.descent > 0) lock.descent = Math.max(0, lock.descent - dt * 0.3)
-      lock.shake = Math.max(0, lock.shake - dt * 0.6)
+      if (lock.shake > 0) {
+        lock.shake = Math.max(0, lock.shake - dt * 0.6)
+        web.requestPaint()
+      }
       lock.fright = Math.max(0, lock.fright - dt * 0.3)
-      web.requestPaint()
+      drops.requestPaint()
+      spider.requestPaint()
     }
   }
 
@@ -215,6 +260,7 @@ DesignBase {
   }
 
   Column {
+    id: column
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.verticalCenter: parent.verticalCenter
     anchors.verticalCenterOffset: Math.round(lock.height * 0.04)

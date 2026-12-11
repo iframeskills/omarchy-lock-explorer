@@ -245,8 +245,39 @@ Settings that are asked for at once are there, scroll with the keys and take a c
 A design opens in the designer before, during and after the background build, takes the keyboard and closes with `Escape`.
 An eager build, a build that is always asynchronous and a missing background build each made it fail.
 
+## 11. The cobweb design paints only what moves
+
+| Measure, median of 7 alternating offscreen runs at 1920 x 1080 | Before | After |
+|---|---|---|
+| Processor use while the screen is locked, as a share of one core | 37% | 12% |
+| Part of that on the thread that also handles the keys | 22% | 4% |
+| Slowest of 12 keys, processor time on that thread until the second frame | 8 ms | 3 ms |
+| Part of the screen that one tick paints | 100% | 42% |
+
+A lock design runs for as long as the screen is locked, so this cost came back 30 times each second.
+The cobweb painted the moonlight, the web, the dew and the spider again each time, over the full screen.
+The four parts are now separate layers.
+The moonlight and the web keep their picture, and the web is painted again only while a wrong password shakes it.
+At monitor scales 1, 1.25, 1.5 and 1.67 the picture differs from the old one by at most 6 of 255 colour levels, and by 2 levels at scales 1 to 1.5.
+In a portrait window one part of one pixel differs by 3 levels.
+The layers start and end at multiples of 120, because a layer that ends between two pixels of the monitor looked blurred.
+The cost is more picture memory for the three extra layers, about 7 MB at this size.
+No test was removed.
+
+`tests/lock-designs.test.cjs` is the ratchet.
+It fails when a tick paints more than 5% above the new baseline, when a shake does not move the web, or when the web does not come to rest.
+The same file covers the main flow of the lock screen, which had no test.
+It types a password with real key presses in 60 built-in designs, submits it with `Enter`, and types again after an error.
+It also fails when a key takes 100 ms or more in three rounds.
+The three designs with a built-in clip are left out, because the first one starts the video library.
+Six deliberate regressions each made one of these tests fail.
+
 ## Open measurements
 
+- Processor use of the other animated lock designs, measured 9 to 13 s after the lock, as a share of one core.
+  `statusline` 117% and `digital` 65%, only until their `ttfx` effect ends.
+  `ghosts` 16%, `rain` 12%, `seismograph` 11% and `panel` 7%, for as long as the screen is locked.
+  All other designs use less than 4%.
 - `make test` uses about 20 s of processor time, mostly for `qmllint`.
   The contract test and the QML check both read the 37 module files.
 - `Explorer.qml` builds a complete hidden lock design for `snapshotWindow`, with a cost that the noise hides.
