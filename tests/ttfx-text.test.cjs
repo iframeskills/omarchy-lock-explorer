@@ -48,6 +48,43 @@ const counted = [
   ["designs/TtfxText.qml", "ctx.fillStyle = piece.color", "ctx.fillStyle = piece.color; fx.drawn++"],
 ];
 
+const startsProbe = `import QtQuick
+import Quickshell
+Item {
+  id: top
+  property var queue: ["cipher", "vhs", "forge"]
+  readonly property int texts: queue[0] === "cipher" ? 2 : 1
+  property var seen: ({})
+  property bool woken: false
+  property int tries: 0
+  FloatingWindow {
+    visible: true
+    implicitWidth: 1280
+    implicitHeight: 720
+    LockHost { id: host; anchors.fill: parent; loadBackground: false; designId: top.queue[0]; property int starts: 0 }
+  }
+  Timer {
+    interval: 100; running: true; repeat: true
+    onTriggered: {
+      if (!host.screenAwake) { host.starts = 0; host.screenAwake = true; return }
+      if (host.starts < top.texts && ++top.tries < 100) return
+      if (!settled.running && !settled.done) { settled.start(); return }
+      if (settled.running) return
+      settled.done = false
+      top.tries = 0
+      var id = top.queue[0]
+      top.seen[id] = (top.seen[id] || []).concat([host.starts])
+      if (!top.woken) { top.woken = true; host.screenAwake = false; return }
+      top.woken = false
+      host.starts = 0
+      if (top.queue.length === 1) { stop(); console.warn("RESULT " + JSON.stringify(top.seen)); return }
+      top.queue = top.queue.slice(1)
+    }
+  }
+  Timer { id: settled; property bool done: false; interval: 100; onTriggered: done = true }
+}
+`;
+
 const mixedGlyphs = [..."ｱｲｳｶｷ#Wjg_│─┼漢█▀▄▌▐░▒▓ "];
 const pictureProbe = (pixelSize, glyphs) => `import QtQuick
 import Quickshell
@@ -215,6 +252,13 @@ describe("the ttfx text", { concurrency: true, skip: quickshellSkip }, () => {
       { gotFrame: true, plain: false, first: "new one", second: "new two" },
       { gotFrame: true, plain: false, first: "new three", second: "new four" },
     ]);
+  });
+
+  test("a lock design starts ttfx once for each text when it shows and once when the screen wakes", async () => {
+    const seen = await runProbe(startsProbe, [["designs/TtfxText.qml", "    proc.running = true\n",
+      "    proc.running = true\n    for (var up = parent; up; up = up.parent) if (up.starts !== undefined) { up.starts++; break }\n"]],
+    { commons: themedCommons, tools: { curl: "#!/bin/sh\nexit 1\n", ttfx: "#!/bin/sh\nexec sleep 3\n" } });
+    assert.deepEqual(seen, { cipher: [2, 2], vhs: [1, 1], forge: [1, 1] });
   });
 
   test("the plain text shows when ttfx fails", async () => {

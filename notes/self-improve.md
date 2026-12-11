@@ -827,6 +827,56 @@ When the machine stood still for that long, the preview rested before its pictur
 The tests now let a preview rest after 2 s.
 In the product these times are 1.2 s and 6 s, and they did not change.
 
+## 34. The designer keeps the pieces that a step does not change
+
+| Measure, for a layout with 43 pieces | Before | After |
+|---|---|---|
+| Pieces built when a label is added | 44 | 1 |
+| Pieces built when a piece is copied | 45 | 1 |
+| Pieces built when a piece goes to the front | 45 | 0 |
+| Pieces built when a piece is removed | 44 | 0 |
+| Pieces built when that removal is undone | 45 | 1 |
+| Time that the window is blocked by adding a label | 29 ms | 8 ms |
+| The same, for a copy | 32 ms | 10 ms |
+| The same, for a piece to the front | 25 ms | 7 ms |
+| The same, for a removal | 23 ms | 7 ms |
+| The same, for an undo | 25 ms | 6 ms |
+
+The times are the median of 5 offscreen runs of each version, at a load of about 110, and their ranges do not overlap.
+
+The canvas got a new array for each step, and Qt then built all pieces again.
+It now gets a `ScriptModel` of Quickshell, which keeps a piece that is still in the list.
+Undo and redo made a new object for each piece, and they now update the pieces that the two layouts share.
+
+A text effect played again after each such step, and it still does, because the canvas asks for it.
+Three things look different to a sharp eye.
+A text effect keeps its last frame until the new one starts, a video background plays on, and a piece with custom QML keeps its state.
+
+`tests/designer.test.cjs` fails when a step builds a piece that is not new.
+It walks through 15 steps and compares the order, the settings and the places of all pieces with a canvas that is built from the saved layout.
+It also fails when a text effect does not play exactly once after a step.
+Six deliberate regressions each failed a test.
+No test was removed.
+
+## 35. A lock design starts its text effect once, not twice
+
+| Measure | Before | After |
+|---|---|---|
+| Starts of `ttfx` when a design with one text effect shows, for 22 designs | 2 | 1 |
+| The same, for `cipher`, which has two text effects | 4 | 2 |
+| Starts of `ttfx` for each text effect when the screen wakes | 1 | 1 |
+
+The test of change 34 exposed this.
+A text effect started when its window became visible, and again when it was complete, which stopped the first process at once.
+Both now ask for the same start, and it happens once.
+The processor time of the extra start was not measured.
+
+`tests/ttfx-text.test.cjs` counts the starts for `cipher`, `vhs` and `forge`, and it fails on the old version.
+In the last 192 runs of the two test files, 12 at a time, the new tests had no failure.
+An older test failed once there, at a load of about 170, because a tap in a large drawing took 117 ms and the limit is 100 ms.
+At 40 runs at a time and a load above 250, probes reached their limit of 30 s, which is an overload of the machine.
+No test was removed.
+
 ## Open measurements
 
 - The full explorer opens on the wrong design when some designs are in use, and this is a defect, not a speed cost.
@@ -836,9 +886,6 @@ In the product these times are 1.2 s and 6 s, and they did not change.
 - A fingerprint, camera or security key check can hang inside Quickshell like the password check in change 25, and nothing starts it again.
   The password still opens the lock then.
   The cause is in the process that Quickshell starts for the check, which stops in a lock wait, and it was not found, because a debugger may not attach on this machine.
-- The designer builds every piece again when a piece is added, removed, restacked or undone.
-  With 43 pieces this takes about 55 ms of processor time on a busy machine and 30 ms on a quiet one, and it also starts each text effect again.
-  Quickshell's `ScriptModel` can keep the pieces that stay, but then a text effect no longer plays again after such a step, which the user can see.
 - A lock design shows fast, and this leaves nothing to win.
   In one process, the first design took 40 ms from the lock to its second frame, and each of the other built-in designs without a clip took about 12 ms, the median of 5 offscreen runs.
 - The service starts `readlink` every 5 s to see a new wallpaper, and this is not worth a change.

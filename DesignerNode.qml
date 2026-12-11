@@ -29,6 +29,8 @@ Item {
   width: fill && parent ? parent.width : inner.width
   height: fill && parent ? parent.height : inner.height
 
+  function replayEffect() { inner.replayEffect() }
+
   DesignerItem {
     id: inner
     lock: nodeRoot.stage

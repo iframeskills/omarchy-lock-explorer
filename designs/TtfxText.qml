@@ -97,6 +97,7 @@ Item {
 
   property string queuedEffect: ""
   property int queuedRate: 0
+  property bool replayDue: false
   property string runningEffect: ""
   property int runningRate: 0
   property real sincePaint: 1
@@ -114,11 +115,20 @@ Item {
   // `frameRate`. A running effect is cut short.
   function play(name, rate) {
     if (!active || text.length === 0) return
+    replayDue = false
     queuedEffect = name || effect
     queuedRate = rate || 0
     if (proc.running) { proc.running = false; return } // onExited starts the queued one
     start()
   }
+
+  function replay() {
+    if (!autoPlay) return
+    replayDue = true
+    Qt.callLater(playDue)
+  }
+
+  function playDue() { if (replayDue) play(effect, autoPlayRate) }
 
   function stop() {
     queuedEffect = ""
@@ -336,7 +346,7 @@ Item {
   }
   onActiveChanged: {
     if (!active) stop()
-    else if (autoPlay) play(effect, autoPlayRate)
+    else replay()
   }
-  Component.onCompleted: if (autoPlay) Qt.callLater(play, effect, autoPlayRate)
+  Component.onCompleted: replay()
 }

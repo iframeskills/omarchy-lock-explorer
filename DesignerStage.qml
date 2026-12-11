@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import "designs"
 
 // The designer's canvas, and the preview behind every component thumbnail:
@@ -31,9 +32,13 @@ DesignBase {
     return { x: it.x, y: it.y, w: it.width, h: it.height }
   }
 
+  function replayEffects() {
+    for (var i = 0; i < repeater.count; i++) repeater.itemAt(i).replayEffect()
+  }
+
   Repeater {
     id: repeater
-    model: board.nodes
+    model: ScriptModel { values: board.nodes }
     delegate: DesignerNode {
       required property var modelData
       // `board`, not `stage`: a delegate property named the same as the id it

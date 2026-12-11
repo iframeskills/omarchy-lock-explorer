@@ -37,6 +37,8 @@ Item {
   function text(words) { return find(d, function(item) { return item.text === words }) }
   function saved() { layoutFile.reload(); layoutFile.waitForJob(); return Layout.parse(layoutFile.text()) }
   function kinds() { return d.nodes.map(function(node) { return node.kind }).join(" ") }
+  function start() { seen.before = d.stage.plays; seen.at = Date.now() }
+  function settled(plays) { return d.stage.plays - seen.before >= plays && Date.now() - seen.at > 100 }
   function canvasFocused() {
     for (var item = ex.card.Window.activeFocusItem; item; item = item.parent) if (item === d) return item !== null && ex.card.Window.activeFocusItem.echoMode === undefined
     return false
@@ -226,6 +228,80 @@ describe("the visual designer", { concurrency: true, skip: quickshellSkip }, () 
     atMost(taller[2], 2 * 96 + 2 * 2);
     atMost(checks, 92);
     for (const time of ms) assert.ok(time < tapLimitMs, `a tap took ${time} ms`);
+  });
+});
+
+const countedPieces = [
+  ["DesignerStage.qml", "  property var nodes: []\n", "  property var nodes: []\n  property int builds: 0\n  property int plays: 0\n  readonly property alias pieces: repeater\n"],
+  ["DesignerStage.qml", "    delegate: DesignerNode {\n", "    delegate: DesignerNode {\n      Component.onCompleted: board.builds++\n"],
+];
+
+describe("the pieces on the canvas of the visual designer", { concurrency: true, skip: quickshellSkip }, () => {
+  const edits = [
+    ["add a piece", "d.addNode('label', 900, 400)", 1],
+    ["add a background", "d.addNode('color', 0, 0)", 1],
+    ["duplicate two", "d.select(['n2', 'n5']); d.duplicateSelected()", 2],
+    ["to the front", "d.select(['n3']); d.restack(2)", 0],
+    ["one down", "d.select(['n4']); d.restack(-1)", 0],
+    ["to the back", "d.select(['n6', 'n7']); d.restack(-2)", 0],
+    ["remove two", "d.select(['n2', 'n9']); d.removeSelected()", 0],
+    ["undo the removal", "d.undo()", 2],
+    ["undo the restack", "d.undo()", 0],
+    ["redo the restack", "d.redo()", 0],
+    ["change a text", "d.select(['n1']); d.setProp('text', 'Changed'); d.setGeometry('dx', 77); d.setAnchor('topLeft')", 0],
+    ["undo the anchor", "d.undo()", 0],
+    ["undo the place", "d.undo()", 0],
+    ["undo the text", "d.undo()", 0],
+    ["redo the text", "d.redo()", 0],
+  ];
+
+  test("a step builds only the pieces that are new, and the canvas is the same as one that is built from the file", async () => {
+    const seen = await run(`
+      { ${always}, then: function() {
+        var doc = Layout.emptyDoc("Many pieces")
+        var kinds = ["label", "clock", "panel", "line", "month"]
+        for (var i = 0; i < 15; i++) {
+          var node = Layout.newNode(kinds[i % kinds.length], Layout.nextId(doc))
+          node.dx = i * 9
+          doc.nodes.push(node)
+        }
+        d.adopt(Layout.generate(doc, ex.pluginId))
+        seen.canvas = function() {
+          var order = []
+          for (var i = 0; i < d.stage.pieces.count; i++) order.push(d.stage.pieces.itemAt(i))
+          var drawn = d.stage.pieces.parent.children
+          var onTop = []
+          for (var c = 0; c < drawn.length; c++) if (order.indexOf(drawn[c]) !== -1) onTop.push(order.indexOf(drawn[c]))
+          return JSON.stringify([onTop, order.map(function(item, at) { return [item.node.nodeId, item.node.kind, item.node.spec, d.stage.rectOf(at)] })])
+        }
+        seen.built = []
+        seen.different = []
+        seen.docs = []
+      } },
+${edits.map(([name, act]) => `
+      { ${always}, then: function() { seen.before = d.stage.builds; ${act}; seen.built.push(d.stage.builds - seen.before) } },
+      { ${always}, then: function() { seen.kept = seen.canvas(); seen.docs.push(JSON.stringify(d.currentDoc())); seen.step = { undo: d.undoStack, redo: d.redoStack }
+        d.adopt(Layout.generate(d.currentDoc(), ex.pluginId)) } },
+      { ${always}, then: function() { if (seen.canvas() !== seen.kept) seen.different.push("${name}")
+        d.undoStack = seen.step.undo; d.redoStack = seen.step.redo } },`).join("")}
+      { ${always}, then: function() {
+        var same = seen.docs.map(function(doc) { return seen.docs.indexOf(doc) })
+        seen = { built: seen.built, different: seen.different, same: same, text: d.nodeById("n1").spec.text, pieces: d.nodes.length }
+      } },`, countedPieces);
+    assert.deepEqual(seen, { built: edits.map(([, , built]) => built), different: [], same: [0, 1, 2, 3, 4, 5, 6, 5, 4, 5, 10, 11, 12, 5, 12], text: "Changed", pieces: 19 });
+  });
+
+  test("a text effect still plays once after each step that adds, removes, restacks or undoes", async () => {
+    const steps = [["d.addNode('label', 300, 300)", 1], ["d.restack(-2)", 1], ["d.removeSelected()", 1], ["d.undo()", 1],
+      ["d.select(['n6']); d.removeSelected()", 1], ["d.undo()", 0]];
+    const seen = await run(`
+      { ${always}, then: function() { seen.plays = []; start(); d.addNode("ttfx", 900, 400) } },
+${steps.map(([act, plays]) => `
+      { ready: function() { return settled(${plays}) }, then: function() { seen.plays.push(d.stage.plays - seen.before); start(); ${act} } },`).join("")}
+      { ready: function() { return settled(1) }, then: function() { seen.plays.push(d.stage.plays - seen.before) } },
+      { ${always}, then: function() { seen = { plays: seen.plays } } },`, [...countedPieces,
+      ["designs/TtfxText.qml", "    proc.running = true\n", "    proc.running = true\n    for (var up = parent; up; up = up.parent) if (up.plays !== undefined) { up.plays++; break }\n"]]);
+    assert.deepEqual(seen, { plays: [1, 1, 1, 1, 1, 0, 1] });
   });
 });
 
