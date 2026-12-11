@@ -59,6 +59,7 @@ Column {
       visible: !root.previewsCoveredByDesigner
       SelectedLockHost {
         anchors.fill: parent
+        explorerUsed: root.everOpened
         selectedId: root.selectedDesign ? root.selectedDesign.id : root.activeDesignId
         revision: root.service ? root.service.designsRevision : 0
         userDesigns: root.userDesigns

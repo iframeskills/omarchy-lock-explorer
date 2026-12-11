@@ -322,6 +322,7 @@ PanelWindow {
 
     SelectedLockHost {
       anchors.fill: parent
+      explorerUsed: root.everOpened
       selectedId: root.selectedDesign ? root.selectedDesign.id : Designs.DEFAULT_ID
       revision: root.service ? root.service.designsRevision : 0
       userDesigns: root.userDesigns

@@ -584,7 +584,6 @@ Item {
     // A tab asked for by name is a page of the full explorer.
     if (root.requestedTab.length > 0) asked = "full"
     root.requestedView = ""
-    root.everOpened = true
     root.view = asked
     root.category = "all"
     if (root.sideView) {
@@ -602,6 +601,8 @@ Item {
       root.selectedIndex = idx >= 0 ? idx : 0
     }
     root.requestedTab = ""
+    // After the selection, so the previews build the selected design only.
+    root.everOpened = true
     if (root.service) {
       if (typeof root.service.rescanUserDesigns === "function") root.service.rescanUserDesigns()
       if (typeof root.service.refreshBackground === "function") root.service.refreshBackground()

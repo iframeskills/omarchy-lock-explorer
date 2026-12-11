@@ -3,15 +3,24 @@ import QtQuick
 LockHost {
   id: host
   required property string selectedId
+  required property bool explorerUsed
+  readonly property bool shown: visible && explorerUsed
 
-  function follow() { designId = selectedId }
+  dormant: true
+
+  function follow() {
+    designId = selectedId
+    dormant = false
+  }
+  function followSoon() { if (explorerUsed) rest.restart() }
 
   onSelectedIdChanged: {
-    if (visible) follow()
-    else rest.restart()
+    if (shown) follow()
+    else followSoon()
   }
-  onVisibleChanged: if (visible) follow()
-  Component.onCompleted: follow()
+  onShownChanged: if (shown) follow()
+  onExplorerUsedChanged: if (!shown) followSoon()
+  Component.onCompleted: if (explorerUsed) follow()
 
   Timer {
     id: rest

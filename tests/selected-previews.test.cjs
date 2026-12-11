@@ -87,6 +87,29 @@ describe("the previews of the selected design", { concurrency: true, skip: quick
       assert.deepEqual(seen, { during, behind: hidden, after: { panel: 1, side: 1, full: 1, [shown]: 10 } });
     });
 
+  for (const [view, shown, hidden] of [["full", "panel", ["full", "side"]], ["panel", "side", ["full", "panel"]]])
+    test(`no preview builds a design before the first opening, and opening the ${view === "full" ? "full explorer" : "side panel"} builds the design in use once`, async () => {
+      const seen = await run(`
+        { ready: function() { return Object.keys(hosts).length === 3 }, then: function() {
+          lockService.designId = "ring"
+          ex.selectedIndex = 3
+          seen.since = Date.now()
+        } },
+        { ready: function() { return Date.now() - seen.since > 1300 }, then: function() {
+          delete seen.since
+          seen.closed = Object.keys(hosts).filter(function(name) { return hosts[name].ready })
+          ex.requestedView = "${view}"
+          ex.open("{}")
+          seen.opened = Object.assign({}, builds)
+          seen.showsActive = [selected(), shows("${shown}")]
+          seen.behind = behind()
+        } },
+        { ready: function() { return settled && behind().length === 0 }, then: function() { seen.after = builds } },`);
+      assert.deepEqual(seen, {
+        closed: [], opened: { panel: 0, side: 0, full: 0, [shown]: 1 }, showsActive: ["ring", true], behind: hidden, after: { panel: 1, side: 1, full: 1 },
+      });
+    });
+
   test("the full preview shows the selected design at once when it opens straight after an arrow key, and keeps it when it closes", async () => {
     const seen = await run(`${openAs("full")}
       seen.opened = browse([Qt.Key_Right, Qt.Key_Space])

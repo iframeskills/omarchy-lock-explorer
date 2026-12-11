@@ -202,6 +202,7 @@ BorderSurface {
           enabled: false   // never let the preview's input steal keyboard focus
           SelectedLockHost {
             anchors.fill: parent
+            explorerUsed: side.explorer.everOpened
             selectedId: side.explorer.selectedDesign ? side.explorer.selectedDesign.id : side.explorer.activeDesignId
             revision: side.service ? side.service.designsRevision : 0
             userDesigns: side.explorer.userDesigns

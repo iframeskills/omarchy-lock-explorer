@@ -729,8 +729,54 @@ The first version of these tests failed in 1 of 40 runs, because timers also run
 The tests now use a rest of 1 s, and 120 runs had no failure.
 No test was removed.
 
+## 30. The previews build no design before the explorer opens for the first time
+
+| Measure | Before | After |
+|---|---|---|
+| Lock designs built when the closed explorer loads | 4 | 1 |
+| Memory that this load adds to the process | 18.8 MB | 16.7 MB |
+| Processor time of this load | 110 ms | 100 ms |
+| Designs built at once by the first opening, with `ring` in use | 1 | 1 |
+| Designs built at once by the first opening, with `card` in use | 0 | 1 |
+| Time that the first opening blocks the window, with `ring` in use | 9 ms | 18 ms |
+| The same, with `card` in use | 12 ms | 11 ms |
+
+The numbers for `ring` are the median of 5 offscreen runs of each version in turn, and the two opening times for `card` are the median of 3.
+The memory was lower in every pair.
+The time ranges overlap, with openings from 9 to 90 ms before and from 8 to 38 ms after, so the times are not proof of a gain or a loss.
+
+The preview panel, the side panel and the full preview each built the first design of the list when the shell started.
+The opening then selects the design in use, so these three designs were thrown away unless the first design was in use.
+`SelectedLockHost.qml` now stays empty until the first opening.
+The preview that shows then builds the design in use at once, and the two hidden ones follow after the rest of 250 ms from change 29.
+
+With `card` in use, which is the first design and the default, the first opening now does work that the start of the shell did before.
+
+The fourth design belongs to `snapshotWindow`, and it stays.
+A new boot picture is taken about 1 s after the request, and a text effect that started only then is not finished in that picture.
+
+`tests/selected-previews.test.cjs` has two new tests, one for each view.
+They fail when a preview builds a design while the explorer was never opened, also after a change of the design in use.
+They also fail when the opening builds more than one design at once, or when a hidden preview does not follow once.
+Three deliberate regressions each failed both tests: previews that start full, an opening that is announced before the selection, and hidden previews that do not follow.
+No test was removed.
+
+## 31. The keyboard test of the lock designs waits for the keyboard
+
+| Measure | Before | After |
+|---|---|---|
+| Failures in 160 runs, 60 at a time | 1 | 0 |
+
+The test gave each design 60 ms to take the keyboard, and it failed once in `make test` on a machine with a load of 65.
+It now waits until the design has the keyboard, at most 6 s.
+The part that makes sure that a design does not take the keyboard still looks after 60 ms.
+
 ## Open measurements
 
+- The full explorer opens on the wrong design when some designs are in use, and this is a defect, not a speed cost.
+  With `analog` in use, it selected `cinema`.
+  `open` in `Explorer.qml` looks up the place of the design in the list of all designs, but the Styling tab shows a shorter list without the animated and seasonal ones.
+  A repair changes what the user sees, so this run leaves it to the owner.
 - A fingerprint, camera or security key check can hang inside Quickshell like the password check in change 25, and nothing starts it again.
   The password still opens the lock then.
   The cause is in the process that Quickshell starts for the check, which stops in a lock wait, and it was not found, because a debugger may not attach on this machine.
@@ -766,7 +812,7 @@ No test was removed.
   All other designs use less than 4%.
 - `make test` uses about 32 s of processor time.
   The offscreen windows of the QML tests, `qmllint` and `shellcheck` take most of it.
-- `Explorer.qml` builds a complete hidden lock design for `snapshotWindow`, with a cost that the noise hides.
+- `Explorer.qml` builds a complete hidden lock design for `snapshotWindow` at load, with a cost that the noise hides, see change 30.
 - The first clip design that is shown blocks the explorer once for 130 to 250 ms.
   Blocker: this time is the start of the FFmpeg backend inside Qt.
   In an empty QML file the first `VideoOutput` took 132, 172 and 222 ms, and each later player took 0 ms.

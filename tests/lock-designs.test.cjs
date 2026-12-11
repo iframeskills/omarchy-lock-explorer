@@ -338,7 +338,10 @@ const focusProbe = (allowed) => locked(`
   Item { id: elsewhere; parent: host.parent; anchors.fill: parent }
   Timer {
     interval: 60; repeat: true; running: host.Window.active
+    property int waited: 0
     onTriggered: {
+      if (${allowed} && top.lone && !top.typing && ++waited < 100) return
+      waited = 0
       if (top.lone) { top.lone.destroy(); top.queue.shift() }
       host.visible = false
       elsewhere.forceActiveFocus()
