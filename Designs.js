@@ -103,6 +103,10 @@ function isSeasonal(d) { return !!(d && (d.tags || []).indexOf("seasonal") !== -
 function stylings(user) { return all(user).filter(function(d) { return !isAnimated(d) && !isSeasonal(d) }) }
 function animations(user) { return all(user).filter(function(d) { return isAnimated(d) && !isSeasonal(d) }) }
 function seasonal(user) { return all(user).filter(function(d) { return isSeasonal(d) }) }
+function tabOf(id, user) {
+  var d = all(user).filter(function(d) { return d.id === id })[0]
+  return isSeasonal(d) ? "seasonal" : (isAnimated(d) ? "animation" : "styling")
+}
 
 function categories() { return CATEGORIES }
 
@@ -121,12 +125,6 @@ function byId(id, user) {
   var list = all(user).concat(HIDDEN)
   for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]
   return null
-}
-
-function indexOf(id, user) {
-  var list = all(user)
-  for (var i = 0; i < list.length; i++) if (list[i].id === id) return i
-  return -1
 }
 
 function resolve(id, user) {

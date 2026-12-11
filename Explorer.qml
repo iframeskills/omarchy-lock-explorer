@@ -358,12 +358,15 @@ Item {
   // screen, rather than all at once and finishing in whatever order.
   property int thumbSlots: 0
   readonly property bool previewsCoveredByDesigner: designing && background.a === 1
-  readonly property int gridTopRow: root.grid.cellHeight > 0 ? Math.floor(root.grid.contentY / root.grid.cellHeight) : 0
+  readonly property int gridTopRow: root.grid.cellHeight > 0 ? Math.max(0, Math.floor((root.grid.contentY - root.grid.originY) / root.grid.cellHeight)) : 0
+  // Every row that can be in view at once: a card counts as in view up to
+  // half a row below the grid, and the top row can be partly scrolled away.
+  readonly property int previewSlots: root.grid.cellHeight > 0 ? columns * (Math.ceil(root.grid.height / root.grid.cellHeight + 0.5) + 1) : 0
   onGridTopRowChanged: thumbSlots = 0
   Timer {
     interval: 40
     repeat: true
-    running: root.opened && !root.sideView && root.gridTab && root.thumbSlots < root.columns * 5
+    running: root.opened && !root.sideView && root.gridTab && root.thumbSlots < root.previewSlots
     onTriggered: root.thumbSlots += 1
   }
   readonly property var designs: {
@@ -378,18 +381,26 @@ Item {
   readonly property string pluginId: manifest && manifest.id ? String(manifest.id) : "io.github.sirjul1337.lock-explorer"
   readonly property string activeDesignId: service ? service.designId
     : String(localSettings.entry.design || Designs.DEFAULT_ID)
-  readonly property var selectedDesign: designs.length > 0 ? designs[Math.max(0, Math.min(selectedIndex, designs.length - 1))] : null
+  readonly property var selectedDesign: !gridTab ? Designs.resolve(activeDesignId, userDesigns)
+    : designs.length > 0 ? designs[Math.max(0, Math.min(selectedIndex, designs.length - 1))] : null
   readonly property string avatarUrl: service ? service.avatarUrl : ""
   // Top level view: the design grid, or one of the settings pages.
   property string mainTab: "styling"
+  readonly property string homeTab: Designs.tabOf(activeDesignId, userDesigns)
   onMainTabChanged: {
     if ((mainTab === "boot" || mainTab === "editor") && service && typeof service.refreshBootPreviews === "function") service.refreshBootPreviews()
     if (mainTab !== "editor") bootEditing = ""
     refocus()
   }
 
+  function returnHome() {
+    mainTab = homeTab
+    selectById(activeDesignId)
+  }
+
   function toggleSettings(tab) {
-    mainTab = mainTab === tab ? "styling" : tab
+    if (mainTab === tab) returnHome()
+    else mainTab = tab
   }
 
   function handleEscape() {
@@ -406,7 +417,7 @@ Item {
     if (fullPreview) { fullPreview = false; return }
     if (sideView && tourStep >= 0) { endTour(); return }
     if (sideView) { dismiss(); return }
-    if (mainTab !== "styling") { mainTab = "styling"; refocus(); return }
+    if (!gridTab) { returnHome(); refocus(); return }
     dismiss()
   }
 
@@ -564,8 +575,8 @@ Item {
   readonly property int thumbWidth: cellWidth - gap
   readonly property int thumbHeight: Math.round(thumbWidth * 9 / 16)
 
-  // Tab asked for via `omarchy-shell lock exploreTab <tab>`; open() resets to
-  // styling otherwise, so the request has to survive the summon.
+  // Tab asked for via `omarchy-shell lock exploreTab <tab>`; open() picks
+  // the tab of the design in use otherwise, so the request has to survive the summon.
   property string requestedTab: ""
 
   function open(payloadJson) {
@@ -586,20 +597,16 @@ Item {
     root.requestedView = ""
     root.view = asked
     root.category = "all"
+    // On the design in use, in the tab that lists it. The side panel takes
+    // Favorites when it is starred: those are the ones switched between.
     if (root.sideView) {
-      // On the design in use, under Favorites when it is starred: those are
-      // the ones switched between.
-      var active = Designs.byId(root.activeDesignId, root.userDesigns)
-      root.mainTab = root.isFavorite(root.activeDesignId) ? "favorites"
-        : (active && Designs.isAnimated(active) ? "animation" : "styling")
-      if (!root.selectById(root.activeDesignId)) root.selectedIndex = 0
+      root.mainTab = root.isFavorite(root.activeDesignId) ? "favorites" : root.homeTab
       root.tourStep = root.tourSeen ? -1 : 0
     } else {
       root.tourStep = -1
-      root.mainTab = root.requestedTab.length > 0 ? root.requestedTab : "styling"
-      var idx = Designs.indexOf(root.activeDesignId, root.userDesigns)
-      root.selectedIndex = idx >= 0 ? idx : 0
+      root.mainTab = root.requestedTab.length > 0 ? root.requestedTab : root.homeTab
     }
+    if (!root.selectById(root.activeDesignId)) root.selectedIndex = 0
     root.requestedTab = ""
     // After the selection, so the previews build the selected design only.
     root.everOpened = true
