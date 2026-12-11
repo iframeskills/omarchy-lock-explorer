@@ -6,6 +6,8 @@ const tapLimitMs = 100;
 const shards = 4;
 const rounds = 3;
 const ghostPatches = (38 * 120 * 120) / (1920 * 1080);
+const longestStroke = 19;
+const tracePoints = 1075;
 const refuse = "#!/bin/sh\nexit 1\n";
 const offline = { commons: themedCommons, tools: { curl: refuse, ttfx: refuse } };
 
@@ -230,6 +232,102 @@ const patchProbe = locked(`
     }
   }`);
 
+const countedTrace = [
+  ["designs/Seismograph.qml", 'getContext("2d")', `new Proxy(getContext("2d"), {
+    get: function(ctx, name) {
+      if (typeof ctx[name] !== "function") return ctx[name]
+      return function() {
+        if (name === "beginPath") lock.points = 0
+        if (name === "lineTo") lock.points++
+        if (name === "stroke") { lock.longest = Math.max(lock.longest, lock.points); lock.drawn += lock.points }
+        return ctx[name].apply(ctx, arguments)
+      }
+    },
+    set: function(ctx, name, value) { ctx[name] = value; return true }
+  })`],
+  ["designs/Seismograph.qml", "property real elapsed: 0\n", "property real elapsed: 0\n  property int points: 0\n  property int longest: 0\n  property int drawn: 0\n"],
+];
+
+const traceProbe = locked(`
+  property var phases: ({})
+  property var pending: []
+  property int paints: 0
+  property var design: null
+  function find(item) {
+    if (typeof item.requestPaint === "function") return item
+    for (var i = 0; i < item.children.length; i++) { var found = find(item.children[i]); if (found) return found }
+    return null
+  }
+  function clear() { paints = 0; design.longest = 0; design.drawn = 0 }
+  function strokes() { return { longest: design.longest, drawn: design.drawn / paints } }
+  Component.onCompleted: {
+    host.designId = "seismograph"
+    design = host.item
+    find(design).painted.connect(function() { top.paints++ })
+    pending = [
+      { ready: function() { return paints >= 3 }, then: function() { phases.firstPaint = paints >= 3; clear() } },
+      { ready: function() { return paints >= 3 },
+        then: function() { phases.quiet = strokes(); host.forcePasswordFocus(); type("ab"); phases.events = design.packets.length; host.failureMessage = "Wrong password"; phases.quake = design.quake; clear() } },
+      { ready: function() { return paints >= 10 },
+        then: function() { phases.shaken = strokes(); phases.swing = Math.max.apply(null, design.samples.map(Math.abs)); design.quake = 0.01; design.packets.forEach(function(event) { event.decay = 100 }) } },
+      { ready: function() { return design.quake === 0 && design.packets.length === 0 }, then: function() { phases.settled = design.quake === 0 && design.packets.length === 0 } },
+    ]
+    poll.start()
+  }
+  property int tries: 0
+  Timer {
+    id: poll
+    interval: 20; repeat: true
+    onTriggered: {
+      if (!top.pending[0].ready() && ++top.tries < 1000) return
+      stop()
+      top.pending.shift().then()
+      if (top.pending.length > 0) start()
+      else console.warn("RESULT " + JSON.stringify(top.phases))
+    }
+  }`);
+
+const stripProbe = locked(`
+  function find(item) {
+    if (typeof item.strokeTrace === "function") return item
+    for (var i = 0; i < item.children.length; i++) { var found = find(item.children[i]); if (found) return found }
+    return null
+  }
+  function picture(canvas, draw) {
+    var ctx = canvas.getContext("2d")
+    ctx.reset()
+    ctx.clearRect(-1, -1, canvas.width + 2, canvas.height + 2)
+    ctx.strokeStyle = "#80c080"
+    ctx.lineWidth = 1.6
+    ctx.lineJoin = "round"
+    draw(ctx)
+    return canvas.toDataURL()
+  }
+  Component.onCompleted: {
+    host.screenAwake = false
+    host.designId = "seismograph"
+    check.start()
+  }
+  Timer {
+    id: check
+    interval: 100
+    onTriggered: {
+      var canvas = top.find(host.item)
+      var mid = canvas.height / 2
+      function yOf(sample) { return mid - sample }
+      var samples = host.item.samples.map(function(zero, i) { return Math.sin(i * 2.7) * (3 + 150 * Math.exp(-(i % 90) / 12)) })
+      var last = samples.length - 1
+      var empty = top.picture(canvas, function() {})
+      var strips = top.picture(canvas, function(ctx) { canvas.strokeTrace(ctx, samples, yOf) })
+      var whole = top.picture(canvas, function(ctx) {
+        ctx.beginPath()
+        for (var i = 0; i <= last; i++) ctx.lineTo(i / last * canvas.width, yOf(samples[i]))
+        ctx.stroke()
+      })
+      console.warn("RESULT " + JSON.stringify({ drawn: strips !== empty, same: strips === whole }))
+    }
+  }`);
+
 describe("the lock designs", { concurrency: true, skip: quickshellSkip }, () => {
   test("every design takes a typed password, submits it with Enter, takes the next try, and shows a key within 100 ms", async () => {
     const round = async () => (await Promise.all(Array.from({ length: shards }, (_, shard) => runProbe(passwordProbe(shard), [], offline)))).flatMap((result) => result.designs);
@@ -270,4 +368,19 @@ describe("the lock designs", { concurrency: true, skip: quickshellSkip }, () => 
     assert.equal(seen.length, 4 * 6);
     for (const { side, whole, cut } of seen) assert.deepEqual({ side, whole, cut }, { side, whole: true, cut: false });
   });
+
+  test("the seismograph draws its trace in short strokes, at rest and while a wrong password shakes it", async () => {
+    const { firstPaint, quiet, events, quake, shaken, swing, settled } = await runProbe(traceProbe, countedTrace, offline);
+    assert.deepEqual({ firstPaint, events, quake, settled }, { firstPaint: true, events: 2, quake: 1, settled: true });
+    assert.ok(swing > 20, `a wrong password must swing the pen, not by ${swing.toFixed(1)} px`);
+    for (const { longest, drawn } of [quiet, shaken]) {
+      assert.ok(longest > 1 && longest <= longestStroke * 1.05, `one stroke has ${longest} points, the limit is ${Math.floor(longestStroke * 1.05)}`);
+      assert.ok(drawn <= tracePoints * 1.05, `one paint draws ${drawn} points, the limit is ${Math.floor(tracePoints * 1.05)}`);
+    }
+  });
+
+  for (const scale of [1, 1.25, 5 / 3])
+    test(`the strips of the seismograph give the same picture as one long stroke at scale ${scale.toFixed(2)}`, async () => {
+      assert.deepEqual(await runProbe(stripProbe, [["designs/Seismograph.qml", "renderStrategy: Canvas.Cooperative", "renderStrategy: Canvas.Immediate"]], { ...offline, scale }), { drawn: true, same: true });
+    });
 });

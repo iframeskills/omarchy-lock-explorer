@@ -353,15 +353,53 @@ It fails when its tests lint a file other than the three that they edit.
 `tests/explorer-response.test.cjs` fails when a round repeats although an earlier round was fast.
 Both failures were seen with a deliberate regression, and so was a check without the contract rule.
 
+## 15. The seismograph draws its trace in short strokes
+
+| Measure, median of 7 alternating offscreen runs at 1920 x 1080, with a full chart | Before | After |
+|---|---|---|
+| Processor use of `seismograph` while the screen is locked, as a share of one core | 26.1% | 11.8% |
+| Part of that on the thread that also handles the keys | 23.6% | 9.3% |
+| Processor use in the 5 s after a wrong password | 67.5% | 26.2% |
+| Part of that on the thread that also handles the keys | 64.7% | 23.4% |
+| Points in the longest stroke of one paint | 720 | 19 |
+
+The older number of 5% was too low, because the chart needs 24 s to fill and the measurement ended before that.
+Qt needs far more than twice the time to draw a line that is twice as long, when the line goes up and down.
+One stroke of 720 points with high peaks took about 160 ms, and the same line in strips of 24 pixels took about 27 ms.
+The design now draws the line strip by strip, and a clip keeps each stroke inside its strip.
+
+The strips gave the same picture as one long stroke, pixel for pixel, at 10 monitor scales from 1 to 2.
+Three bands above each other, of which a quiet trace paints only the middle one, were also tried together with the strips.
+They saved another 2% of one core at rest, but cost 6% more after a wrong password, so they are not used.
+No test was removed.
+
+`tests/lock-designs.test.cjs` is the ratchet.
+It fails when one stroke, or one complete paint, has more than 5% more points than now.
+It also fails when the strips do not give the same picture as one long stroke at scales 1, 1.25 and 1.67.
+The same file covers behaviour that had no test: each key is an event on the chart, and a wrong password swings the pen, which then comes to rest.
+Six deliberate regressions each made one of these tests fail.
+
+## 16. A test of the designer no longer fails on a busy machine
+
+| Measure, 3 runs with 90 ms between the steps of the test | Before | After |
+|---|---|---|
+| Failures of "a design that is opened at once shows its layout" | 3 of 3 | 0 of 3 |
+
+This test in `tests/explorer-pages.test.cjs` failed once at a load of 49.
+It opened the explorer in one step and the design in the next step.
+When more than 80 ms passed between them, the background build had started, and the design was not there at once.
+The test now does both in one step, so no time passes between them.
+No test was removed, and the product code did not change.
+
 ## Open measurements
 
 - What remains of a `statusline` paint is about 5 ms for the drawing of 400 pieces and 3 to 5 ms for the decoding of changed rows.
 
 - Processor use of the other animated lock designs, measured 9 to 13 s after the lock, as a share of one core.
-  `rain` 10%, `seismograph` 5% and `panel` 4%, measured again after change 13 on a quieter machine.
+  `rain` 10% and `panel` 4%, measured again after change 13 on a quieter machine.
   In `rain` the cost is the full-screen canvas: without any text it still takes 9.7%, where it takes 10.3% with text.
   Its trails fade over the full screen, so a smaller canvas would change the picture.
-  In `seismograph` the trace needs the full chart only after a key or a wrong password, so a low canvas at rest is the open idea.
+  `seismograph` takes 12% with a full chart after change 15.
   All other designs use less than 4%.
 - `make test` uses about 32 s of processor time.
   The offscreen windows of the QML tests, `qmllint` and `shellcheck` take most of it.

@@ -146,11 +146,31 @@ DesignBase {
       id: trace
       anchors.fill: parent
       renderStrategy: Canvas.Cooperative
+      readonly property int stripWidth: 24
+
+      function strokeTrace(ctx, samples, yOf) {
+        var last = samples.length - 1
+        var step = width / last
+        for (var left = 0; left < width; left += stripWidth) {
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(left, 0, stripWidth, height)
+          ctx.clip()
+          var from = Math.max(0, Math.floor((left - ctx.lineWidth) / step) - 1)
+          var to = Math.min(last, Math.ceil((left + stripWidth + ctx.lineWidth) / step) + 1)
+          ctx.beginPath()
+          for (var i = from; i <= to; i++) ctx.lineTo(i / last * width, yOf(samples[i]))
+          ctx.stroke()
+          ctx.restore()
+        }
+      }
+
       onPaint: {
         var ctx = getContext("2d")
         ctx.reset()
         ctx.clearRect(0, 0, width, height)
         var mid = height / 2
+        function yOf(sample) { return mid - Math.max(-mid + 4, Math.min(mid - 4, sample)) }
         // Grid: a line every 10 s of paper, a faint one every 2.
         var step = width / 24
         for (var g = 0; g <= 24; g++) {
@@ -166,21 +186,14 @@ DesignBase {
         }
         // The trace, pen colour, red while the quake lasts.
         var s = lock.samples
-        var n = s.length
         var c = lock.quake > 0.05 ? Qt.rgba(lock.pen.r + (lock.red.r - lock.pen.r) * lock.quake, lock.pen.g + (lock.red.g - lock.pen.g) * lock.quake, lock.pen.b + (lock.red.b - lock.pen.b) * lock.quake, 1) : lock.pen
         ctx.strokeStyle = c
         ctx.lineWidth = 1.6
         ctx.lineJoin = "round"
-        ctx.beginPath()
-        for (var i = 0; i < n; i++) {
-          var x = i / (n - 1) * width
-          var y = mid - Math.max(-mid + 4, Math.min(mid - 4, s[i]))
-          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
-        }
-        ctx.stroke()
+        trace.strokeTrace(ctx, s, yOf)
         // The pen.
         ctx.fillStyle = lock.ink
-        var py = mid - Math.max(-mid + 4, Math.min(mid - 4, s[n - 1]))
+        var py = yOf(s[s.length - 1])
         ctx.beginPath(); ctx.arc(width - 2, py, 3.5, 0, 6.2832); ctx.fill()
         ctx.strokeStyle = lock.withAlpha(lock.ink, 0.5)
         ctx.beginPath(); ctx.moveTo(width - 2, py); ctx.lineTo(width - 2, 0); ctx.stroke()

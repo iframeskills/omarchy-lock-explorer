@@ -85,11 +85,16 @@ describe("the designer and the settings pages", { concurrency: true, skip: quick
     assert.deepEqual(seen, { atOnce: true, visible: true, filled: true, scrolled: true, typing: true });
   });
 
-  for (const [when, ready] of [["at once", "true"], ["during the background build", "ex.pagesExpected"], ["after the background build", "built().designer"]])
+  const openDesign = "ex.openDesigner(layout); seen.atOnce = built().designer";
+  const openDesignWhen = (ready) => `{ run: function() { ex.open("{}") } }, { until: function() { return ${ready} }, run: function() { ${openDesign} } },`;
+  for (const [when, opening] of [
+    ["at once", `{ run: function() { ex.open("{}"); ${openDesign} } },`],
+    ["during the background build", openDesignWhen("ex.pagesExpected")],
+    ["after the background build", openDesignWhen("built().designer")],
+  ])
     test(`a design that is opened ${when} shows its layout, takes the keys and closes with Escape`, async () => {
       const seen = await run(`[
-        { run: function() { ex.open("{}") } },
-        { until: function() { return ${ready} }, run: function() { ex.openDesigner(layout); seen.atOnce = built().designer } },
+        ${opening}
         { until: function() { return built().designer && ex.designerView.nodes.length > 0 && canvasFocused() }, run: function() {
           seen.nodes = ex.designerView.nodes.length > 0
           seen.error = ex.designerView.loadError
