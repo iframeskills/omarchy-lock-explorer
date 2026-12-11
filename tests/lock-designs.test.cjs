@@ -328,6 +328,26 @@ const stripProbe = locked(`
     }
   }`);
 
+const focusProbe = (allowed) => locked(`
+  property var took: []
+  property var queue: ["Classic", "Ring", "Login"]
+  property var lone: null
+  readonly property var focusItem: host.Window.activeFocusItem
+  readonly property bool typing: focusItem !== null && focusItem.echoMode !== undefined
+  onTypingChanged: if (typing) took.push(queue[0])
+  Item { id: elsewhere; parent: host.parent; anchors.fill: parent }
+  Timer {
+    interval: 60; repeat: true; running: host.Window.active
+    onTriggered: {
+      if (top.lone) { top.lone.destroy(); top.queue.shift() }
+      host.visible = false
+      elsewhere.forceActiveFocus()
+      if (top.queue.length === 0) { stop(); console.warn("RESULT " + JSON.stringify({ took: top.took })); return }
+      top.lone = Qt.createComponent("designs/" + top.queue[0] + ".qml").createObject(elsewhere, { width: 1920, height: 1080, loadBackground: false })
+      if (${allowed}) top.lone.inputEnabled = true
+    }
+  }`);
+
 describe("the lock designs", { concurrency: true, skip: quickshellSkip }, () => {
   test("every design takes a typed password, submits it with Enter, takes the next try, and shows a key within 100 ms", async () => {
     const round = async () => (await Promise.all(Array.from({ length: shards }, (_, shard) => runProbe(passwordProbe(shard), [], offline)))).flatMap((result) => result.designs);
@@ -341,6 +361,12 @@ describe("the lock designs", { concurrency: true, skip: quickshellSkip }, () => 
       slow = slow.filter(({ id }) => again.find((result) => result.id === id).keyMs >= tapLimitMs);
     }
     assert.deepEqual(slow.map(({ id, keyMs }) => `${id} ${keyMs} ms`), []);
+  });
+
+  test("a design takes the keyboard when its host allows it, and never before", async () => {
+    const quietHost = [["LockHost.qml", "property bool inputEnabled: true", "property bool inputEnabled: false"]];
+    const [never, allowed] = await Promise.all([false, true].map((allow) => runProbe(focusProbe(allow), quietHost, offline)));
+    assert.deepEqual({ never: never.took, allowed: allowed.took }, { never: [], allowed: ["Classic", "Ring", "Login"] });
   });
 
   test("the cobweb paints only its dew and its spider again, and the whole web only while it shakes", async () => {

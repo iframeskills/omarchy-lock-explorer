@@ -20,7 +20,7 @@ Item {
   TestEvent { id: input }
   FileView { id: layoutFile; path: Quickshell.env("HOME") + "/layout.qml"; blockWrites: true; printErrors: false }
   function key(k) { input.keyClick(k, Qt.NoModifier, -1) }
-  function built() { return { designer: !!ex.designerView, settings: !!ex.settingsFlick } }
+  function built() { return { designer: !!ex.designerView, editor: !!ex.editorView, settings: !!ex.settingsFlick } }
   function canvasFocused() {
     for (var item = ex.card.Window.activeFocusItem; item; item = item.parent) if (item === ex.designerView) return true
     return false
@@ -73,19 +73,19 @@ describe("the designer and the settings pages", { concurrency: true, skip: quick
   test("the shell starts without them, and the open explorer builds them in the background", async () => {
     const seen = await run(`[
       { run: function() { seen.closed = built(); ex.open("{}"); seen.opened = built() } },
-      { until: function() { return built().designer && built().settings }, run: function() { seen.later = built(); seen.shown = ex.designing || !ex.gridTab; ex.dismiss(); seen.kept = built() } },
+      { until: function() { return built().designer && built().editor && built().settings }, run: function() { seen.later = built(); seen.shown = ex.designing || ex.editing || !ex.gridTab; ex.dismiss(); seen.kept = built() } },
     ]`);
-    const none = { designer: false, settings: false };
-    const both = { designer: true, settings: true };
-    assert.deepEqual(seen, { closed: none, opened: none, later: both, shown: false, kept: both });
+    const none = { designer: false, editor: false, settings: false };
+    const all = { designer: true, editor: true, settings: true };
+    assert.deepEqual(seen, { closed: none, opened: none, later: all, shown: false, kept: all });
   });
 
   test("the side panel builds them in the background too, so the full explorer that follows it has them", async () => {
     const seen = await run(`[
       { run: function() { ex.requestedView = "panel"; ex.open("{}") } },
-      { until: function() { return built().designer && built().settings }, run: function() { seen.side = ex.sideView; seen.built = built() } },
+      { until: function() { return built().designer && built().editor && built().settings }, run: function() { seen.side = ex.sideView; seen.built = built() } },
     ]`);
-    assert.deepEqual(seen, { side: true, built: { designer: true, settings: true } });
+    assert.deepEqual(seen, { side: true, built: { designer: true, editor: true, settings: true } });
   });
 
   test("settings that are asked for at once are there at once and scroll with the keys", async () => {
@@ -140,6 +140,18 @@ describe("the designer and the settings pages", { concurrency: true, skip: quick
   ]`;
   test("the previews rest while the designer covers them, and run again when it closes", async () => {
     assert.deepEqual(await run(overPreviews), { before: true, covered: true, behind: 0, after: true });
+  });
+
+  test("the hidden code editor holds no lock design", async () => {
+    const seen = await run(`[
+      { run: function() {
+        seen.preview = function() { return ex.editorView.previewItem !== null }
+        ex.open("{}")
+      } },
+      { until: function() { return built().editor }, run: function() { seen.hidden = seen.preview(); ex.openEditor(layout) } },
+      { until: function() { return seen.preview() }, run: function() { seen.open = seen.preview(); ex.closeEditor(); seen.closed = seen.preview() } },
+    ]`, { edits: [["Editor.qml", "  property bool dirty: false\n", "  property bool dirty: false\n  readonly property alias previewItem: preview.item\n"]] });
+    assert.deepEqual(seen, { hidden: false, open: true, closed: false });
   });
 
   test("the previews keep running behind the designer of a theme with a see-through menu", async () => {

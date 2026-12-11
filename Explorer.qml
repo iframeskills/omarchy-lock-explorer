@@ -718,7 +718,7 @@ Item {
     root.editingDesign = design
     root.editing = true
     root.fullPreview = false
-    Qt.callLater(function() { root.editorView.focusCode() })
+    Qt.callLater(function() { if (root.editorView) root.editorView.focusCode() })
   }
 
   function closeEditor() {

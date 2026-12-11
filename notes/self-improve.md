@@ -647,8 +647,63 @@ Six made a test fail at once, and the two tests that missed one were repaired an
 After that, 48 runs of the file, 12 at a time, had no failure.
 No test was removed.
 
+## 27. The hidden code editor builds no lock design, and one build replaces two
+
+| Measure | Before | After |
+|---|---|---|
+| Hidden lock designs built when the explorer loads | 5 | 4 |
+| Memory of the process after that load, 64 MB before it | 104 MB | 95 MB |
+| Builds of the edited design when the editor opens | 2 | 1 |
+| Builds of the edited design for one save | 2 | 1 |
+| Processor time to open the editor | 56 ms | 49 ms |
+| Processor time of a save | 39 ms | 34 ms |
+| Tests of the code editor | 0 | 6 |
+| Runs in which the open editor did not get the keyboard | 3 of 1,900 | 0 of 2,100 |
+
+The memory and the times are the median of 5 offscreen runs of each version in turn, on a busy machine with a 4K wallpaper.
+The time ranges overlap, so the counts of builds are the proof and the times are not.
+
+The code editor was part of the explorer window, and its preview built the default design with a decoded wallpaper at each start of the shell.
+`ExplorerEditor.qml` is now a page that is built in the background after the explorer opens, like the designer.
+Its preview exists only while a design is open.
+
+The editor told all previews to read the design again when it opened, although nothing had changed.
+After a save it did so once for the save and once more when the file watcher saw that same save.
+Now it does so only when the text of the file differs from the text in the editor.
+
+The new tests exposed two defects, which are repaired:
+
+- A design that could not be read left the text of the previous design in the editor, and Ctrl+S then wrote that text into the wrong file.
+  The editor is now empty for such a design, says `Cannot read`, and a save leaves the file alone.
+- The editor sometimes opened without the keyboard, so typed text was lost until a mouse click.
+  A trace showed that a preview in the hidden grid finished its build at that moment and took the keyboard.
+  `designs/DesignBase.qml` started with the keyboard allowed, and the preview could only forbid it after the build.
+  It now starts with the keyboard not allowed, and the lock screen allows it as before.
+
+`tests/code-editor.test.cjs` counts the builds at the opening, for a save and for a change from outside.
+It also covers unsaved text, an error in a design, a file that cannot be read, and a key in a design of 1000 lines within 100 ms.
+`tests/explorer-pages.test.cjs` fails when the hidden editor holds a lock design.
+`tests/lock-designs.test.cjs` fails when a design takes the keyboard before its host allows it.
+Pictures of the editor, just opened and with unsaved text, have 0 different pixels between the two versions.
+No test was removed.
+
+## 28. The time limit of the settings test no longer fails on a busy machine
+
+| Measure | Before | After |
+|---|---|---|
+| Result on a busy machine | one failure seen, a setting took 115 ms | 0 failures in 168 runs |
+
+The test measured each setting once, so one pause of the machine failed it.
+It now repeats the round while a setting takes 100 ms or more, at most 6 times.
+A setting that was made slow on purpose still failed the test.
+
 ## Open measurements
 
+- Each arrow key in the full explorer builds the selected design three times, and this is the largest win that is left.
+  The builds are for the preview panel, the hidden side panel and the hidden full preview.
+  In a trial where the two hidden ones did not follow the selection, 10 keys went from 36 to 16 builds and from a 133 ms to a 78 ms median of processor time.
+  That trial is not used, because a design that is built only when it shows plays its entrance again, which the user can see.
+  A possible way is to build the hidden ones shortly after the selection rests.
 - A fingerprint, camera or security key check can hang inside Quickshell like the password check in change 25, and nothing starts it again.
   The password still opens the lock then.
   The cause is in the process that Quickshell starts for the check, which stops in a lock wait, and it was not found, because a debugger may not attach on this machine.
