@@ -301,12 +301,39 @@ It also fails when a changed frame is not pixel for pixel the same as a full pai
 The same file covers behaviour that had no test: the decoding of colors, the last frame of an effect, a new text, and the plain text when `ttfx` fails.
 Six deliberate regressions each made one of these tests fail.
 
+## 13. The ghosts paint only the patches that they drift over
+
+| Measure, median of 7 alternating offscreen runs at 1920 x 1080 | Before | After |
+|---|---|---|
+| Processor use of `ghosts` while the screen is locked, as a share of one core | 17.1% | 9.7% |
+| Part of that on the thread that also handles the keys | 10.6% | 5.5% |
+| Part of the screen that one tick paints | 100% | 26% |
+
+A lock design with a canvas pays for the size of the canvas, and almost nothing for what it draws.
+A full-screen canvas that drew no ghost at all cost as much as one with six ghosts.
+Each ghost now has a small canvas over the area that it drifts in, and its glow is painted once and moves as a picture.
+A wrong password moves the canvas with the ghost, so the ghost can still fly across the screen.
+
+The picture was compared with the old one at monitor scales 1, 1.25, 1.5 and 1.67, at four moments of the drift and two of the flight.
+In the drift, the picture differs by at most 7 of 255 colour levels, and one pixel in three of the pictures differs by 11.
+While a ghost flies after a wrong password, its edge can lie between two pixels, and edge pixels then differ by up to 112 levels.
+No test was removed.
+
+`tests/lock-designs.test.cjs` is the ratchet.
+It fails when a tick paints more than 5% above the new baseline, at rest or after a wrong password.
+It also fails when a ghost touches the edge of its patch at one of the four ends of its drift.
+The same test covers behaviour that had no test: a key makes one ghost bob, and a wrong password scatters the ghosts, which then come home.
+Five deliberate regressions each made one of these tests fail.
+
 ## Open measurements
 
 - What remains of a `statusline` paint is about 5 ms for the drawing of 400 pieces and 3 to 5 ms for the decoding of changed rows.
 
 - Processor use of the other animated lock designs, measured 9 to 13 s after the lock, as a share of one core.
-  `ghosts` 16%, `rain` 12%, `seismograph` 11% and `panel` 7%, for as long as the screen is locked.
+  `rain` 10%, `seismograph` 5% and `panel` 4%, measured again after change 13 on a quieter machine.
+  In `rain` the cost is the full-screen canvas: without any text it still takes 9.7%, where it takes 10.3% with text.
+  Its trails fade over the full screen, so a smaller canvas would change the picture.
+  In `seismograph` the trace needs the full chart only after a key or a wrong password, so a low canvas at rest is the open idea.
   All other designs use less than 4%.
 - `make test` uses about 20 s of processor time, mostly for `qmllint`.
   The contract test and the QML check both read the 37 module files.

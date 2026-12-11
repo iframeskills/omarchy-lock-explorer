@@ -5,6 +5,7 @@ const { quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.
 const tapLimitMs = 100;
 const shards = 4;
 const rounds = 3;
+const ghostPatches = (38 * 120 * 120) / (1920 * 1080);
 const refuse = "#!/bin/sh\nexit 1\n";
 const offline = { commons: themedCommons, tools: { curl: refuse, ttfx: refuse } };
 
@@ -136,6 +137,99 @@ const cobwebProbe = locked(`
     }
   }`);
 
+const ghostsProbe = locked(`
+  property var paints: []
+  property var phases: ({})
+  property var pending: []
+  property var design: null
+  function canvases(item, out) {
+    if (typeof item.requestPaint === "function") out.push(item)
+    for (var i = 0; i < item.children.length; i++) canvases(item.children[i], out)
+    return out
+  }
+  function watch(canvas, at) { canvas.painted.connect(function() { top.paints[at].count++ }) }
+  function clear() { paints.forEach(function(paint) { paint.count = 0 }) }
+  function area() { return paints.reduce(function(sum, paint) { return sum + (paint.count > 0 ? paint.canvas.width * paint.canvas.height : 0) }, 0) / (host.width * host.height) }
+  function busiest() { return Math.max.apply(null, paints.map(function(paint) { return paint.count })) }
+  function farthest() { return Math.max.apply(null, design.ghosts.map(function(g) { return Math.hypot(g.dx, g.dy) })) }
+  Component.onCompleted: {
+    host.designId = "ghosts"
+    design = host.item
+    var all = canvases(design, [])
+    paints = all.map(function(canvas) { return { canvas: canvas, count: 0 } })
+    all.forEach(watch)
+    pending = [
+      { ready: function() { return paints.every(function(paint) { return paint.count > 0 }) && busiest() >= 5 }, then: function() { phases.firstPaint = true; clear() } },
+      { ready: function() { return busiest() >= 10 },
+        then: function() { phases.still = area(); host.forcePasswordFocus(); type("a"); phases.noticed = design.ghosts.filter(function(g) { return g.bob > 0.5 }).length; host.failureMessage = "Wrong password"; clear() } },
+      { ready: function() { return farthest() > 100 && busiest() >= 5 },
+        then: function() { phases.fled = farthest() > 100; phases.scared = area(); design.ghosts.forEach(function(g) { g.vx = 0; g.vy = 0; g.dx = 2; g.dy = 2 }) } },
+      { ready: function() { return farthest() < 1 }, then: function() { phases.home = farthest() < 1 } },
+    ]
+    poll.start()
+  }
+  property int tries: 0
+  Timer {
+    id: poll
+    interval: 20; repeat: true
+    onTriggered: {
+      if (!top.pending[0].ready() && ++top.tries < 1000) return
+      stop()
+      top.pending.shift().then()
+      if (top.pending.length > 0) start()
+      else console.warn("RESULT " + JSON.stringify(top.phases))
+    }
+  }`);
+
+const tightPatches = [
+  ["designs/Ghosts.qml", /renderStrategy: Canvas\.Cooperative/g, "renderStrategy: Canvas.Immediate"],
+  ["designs/Ghosts.qml", "Math.floor(at / 120) * 120", "Math.floor(at)"],
+  ["designs/Ghosts.qml", "Math.ceil(at / 120) * 120", "Math.ceil(at)"],
+];
+
+const patchProbe = locked(`
+  property var queue: [{ side: "left", phase: -Math.PI / 2, bob: 0 }, { side: "right", phase: Math.PI / 2, bob: 0 }, { side: "top", phase: Math.PI, bob: 1 }, { side: "bottom", phase: 0, bob: 0 }]
+  property var seen: []
+  property var ghosts: []
+  function find(item) {
+    if (typeof item.drift === "function") ghosts.push(item)
+    for (var i = 0; i < item.children.length; i++) find(item.children[i])
+  }
+  function painted(canvas, x, y, w, h) {
+    var data = canvas.getContext("2d").getImageData(x, y, w, h).data
+    for (var i = 3; i < data.length; i += 4) if (data[i] > 0) return true
+    return false
+  }
+  function look(ghost) {
+    var canvas = ghost.children[1], w = canvas.width, h = canvas.height
+    return { side: queue[0].side, whole: painted(canvas, 0, 0, w, h),
+      cut: painted(canvas, 0, 0, w, 1) || painted(canvas, 0, h - 1, w, 1) || painted(canvas, 0, 0, 1, h) || painted(canvas, w - 1, 0, 1, h) }
+  }
+  Component.onCompleted: {
+    host.screenAwake = false
+    host.designId = "ghosts"
+    find(host.item)
+    pose.start()
+  }
+  Timer {
+    id: pose
+    interval: 100
+    onTriggered: {
+      top.ghosts.forEach(function(ghost) { ghost.spook.speed = 0; ghost.spook.phase = top.queue[0].phase; ghost.spook.bob = top.queue[0].bob; ghost.drift() })
+      check.start()
+    }
+  }
+  Timer {
+    id: check
+    interval: 200
+    onTriggered: {
+      top.seen = top.seen.concat(top.ghosts.map(top.look))
+      top.queue.shift()
+      if (top.queue.length > 0) pose.start()
+      else console.warn("RESULT " + JSON.stringify({ seen: top.seen }))
+    }
+  }`);
+
 describe("the lock designs", { concurrency: true, skip: quickshellSkip }, () => {
   test("every design takes a typed password, submits it with Enter, takes the next try, and shows a key within 100 ms", async () => {
     const round = async () => (await Promise.all(Array.from({ length: shards }, (_, shard) => runProbe(passwordProbe(shard), [], offline)))).flatMap((result) => result.designs);
@@ -162,5 +256,18 @@ describe("the lock designs", { concurrency: true, skip: quickshellSkip }, () => 
     assert.ok(settled.every(({ shake }) => shake <= 0), "the web must come to rest where it hung");
     assert.ok(Math.abs(descent - 0.28) < 0.01, `two keys lower the spider two steps, not to ${descent}`);
     assert.equal(scared, 1);
+  });
+
+  test("the ghosts paint only the patches that they drift over, also while a wrong password scatters them", async () => {
+    const { firstPaint, still, noticed, fled, scared, home } = await runProbe(ghostsProbe, [], offline);
+    assert.deepEqual({ firstPaint, noticed, fled, home }, { firstPaint: true, noticed: 1, fled: true, home: true });
+    assert.ok(still > 0, "the ghosts must drift");
+    for (const share of [still, scared]) assert.ok(share <= ghostPatches * 1.05, `a tick paints ${share.toFixed(3)} of the screen, the limit is ${(ghostPatches * 1.05).toFixed(3)}`);
+  });
+
+  test("a ghost stays inside its patch at every end of its drift", async () => {
+    const { seen } = await runProbe(patchProbe, tightPatches, offline);
+    assert.equal(seen.length, 4 * 6);
+    for (const { side, whole, cut } of seen) assert.deepEqual({ side, whole, cut }, { side, whole: true, cut: false });
   });
 });
