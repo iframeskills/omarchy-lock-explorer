@@ -564,8 +564,8 @@ Item {
   readonly property int thumbWidth: cellWidth - gap
   readonly property int thumbHeight: Math.round(thumbWidth * 9 / 16)
 
-  // Tab asked for via `omarchy-shell lock exploreTab <tab>`; open() resets to
-  // styling otherwise, so the request has to survive the summon.
+  // Tab asked for via `omarchy-shell lock exploreTab <tab>`; open() picks
+  // the tab of the design in use otherwise, so the request has to survive the summon.
   property string requestedTab: ""
 
   function open(payloadJson) {
@@ -586,20 +586,17 @@ Item {
     root.requestedView = ""
     root.view = asked
     root.category = "all"
+    // On the design in use, in the tab that lists it. The side panel takes
+    // Favorites when it is starred: those are the ones switched between.
+    var home = Designs.tabOf(root.activeDesignId, root.userDesigns)
     if (root.sideView) {
-      // On the design in use, under Favorites when it is starred: those are
-      // the ones switched between.
-      var active = Designs.byId(root.activeDesignId, root.userDesigns)
-      root.mainTab = root.isFavorite(root.activeDesignId) ? "favorites"
-        : (active && Designs.isAnimated(active) ? "animation" : "styling")
-      if (!root.selectById(root.activeDesignId)) root.selectedIndex = 0
+      root.mainTab = root.isFavorite(root.activeDesignId) ? "favorites" : home
       root.tourStep = root.tourSeen ? -1 : 0
     } else {
       root.tourStep = -1
-      root.mainTab = root.requestedTab.length > 0 ? root.requestedTab : "styling"
-      var idx = Designs.indexOf(root.activeDesignId, root.userDesigns)
-      root.selectedIndex = idx >= 0 ? idx : 0
+      root.mainTab = root.requestedTab.length > 0 ? root.requestedTab : home
     }
+    if (!root.selectById(root.activeDesignId)) root.selectedIndex = 0
     root.requestedTab = ""
     // After the selection, so the previews build the selected design only.
     root.everOpened = true

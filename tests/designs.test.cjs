@@ -59,16 +59,19 @@ test("only built-in designs with a Plymouth twin are boot capable", () => {
   for (const id of boot) assert.ok(fs.existsSync(path.join(__dirname, "..", "plymouth", id)), id);
 });
 
-test("byId finds built-in, user and hidden designs, indexOf only listed ones", () => {
+test("byId finds built-in, user and hidden designs", () => {
   assert.equal(D.byId("card").id, "card");
   assert.equal(D.byId("zen").file, "Zen.qml");
   assert.equal(D.byId("my-glow", [mine]).name, "Glow");
   assert.equal(D.byId("companion").file, "Companion.qml");
   assert.equal(D.byId("nope"), null);
-  assert.equal(D.indexOf("card"), 0);
-  assert.equal(D.indexOf("my-glow", [mine]), D.DESIGNS.length);
-  assert.equal(D.indexOf("companion"), -1);
-  assert.equal(D.indexOf("nope"), -1);
+});
+
+test("tabOf names the tab that lists a design, and the stylings for a design that no tab lists", () => {
+  const lists = { styling: D.stylings([mine]), animation: D.animations([mine]), seasonal: D.seasonal([mine]) };
+  for (const [tab, list] of Object.entries(lists)) for (const { id } of list) assert.equal(D.tabOf(id, [mine]), tab, id);
+  assert.equal(D.tabOf("companion"), "styling");
+  assert.equal(D.tabOf("nope"), "styling");
 });
 
 test("an unknown id resolves to the default design", () => {
