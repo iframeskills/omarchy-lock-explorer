@@ -325,6 +325,34 @@ It also fails when a ghost touches the edge of its patch at one of the four ends
 The same test covers behaviour that had no test: a key makes one ghost bob, and a wrong password scatters the ghosts, which then come home.
 Five deliberate regressions each made one of these tests fail.
 
+## 14. The tests lint each QML file once and repeat a timed round only when it is slow
+
+| Measure, median of 11 alternating runs | Before | After |
+|---|---|---|
+| Processor time of `make test` | 36.7 s | 31.6 s |
+| Wall time of `make test` | 3.95 s | 3.77 s |
+| Processor time of `tests/module-contracts.test.cjs`, 9 alternating runs | 3.22 s | 1.64 s |
+| Processor time of `tests/explorer-response.test.cjs`, 9 alternating runs | 5.68 s | 2.54 s |
+| Module files that `qmllint` reads twice in one test run | 37 | 0 |
+
+The contract test and the QML check both read the 37 module files.
+`extras/qml-syntax-report.py` now holds the contract rule, so one pass of `qmllint` serves both.
+The rule now covers all 137 QML files, where it covered only the 37 module files.
+An alias or a member that another QML file of the repo does not have now also fails in a lock design.
+The rule found no such error in the repo.
+
+The response test always played three rounds side by side, and up to three more when a step was slow.
+It now plays one round, and up to five more only when a step is slow in every round so far.
+It still fails only when a step is slow in all six rounds.
+
+The test "qmllint resolves every alias and forwarded member of the split modules" was removed.
+The test "every QML file of the repo parses, and resolves its aliases and the members of other files" in `tests/extras-scripts.test.cjs` covers it, because that check now holds the rule.
+
+`tests/module-contracts.test.cjs` is the ratchet for the lint.
+It fails when its tests lint a file other than the three that they edit.
+`tests/explorer-response.test.cjs` fails when a round repeats although an earlier round was fast.
+Both failures were seen with a deliberate regression, and so was a check without the contract rule.
+
 ## Open measurements
 
 - What remains of a `statusline` paint is about 5 ms for the drawing of 400 pieces and 3 to 5 ms for the decoding of changed rows.
@@ -335,8 +363,8 @@ Five deliberate regressions each made one of these tests fail.
   Its trails fade over the full screen, so a smaller canvas would change the picture.
   In `seismograph` the trace needs the full chart only after a key or a wrong password, so a low canvas at rest is the open idea.
   All other designs use less than 4%.
-- `make test` uses about 20 s of processor time, mostly for `qmllint`.
-  The contract test and the QML check both read the 37 module files.
+- `make test` uses about 32 s of processor time.
+  The offscreen windows of the QML tests, `qmllint` and `shellcheck` take most of it.
 - `Explorer.qml` builds a complete hidden lock design for `snapshotWindow`, with a cost that the noise hides.
 - The first clip design that is shown blocks the explorer once for 130 to 250 ms.
   Blocker: this time is the start of the FFmpeg backend inside Qt.

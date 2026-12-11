@@ -4,8 +4,7 @@ const { offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("
 
 const tapLimitMs = 100;
 const usableLimitMs = 1000;
-const rounds = 3;
-const extraRounds = 3;
+const maxRounds = 6;
 
 const refuse = "#!/bin/sh\nexit 1\n";
 const acceptOnly = (id) => `#!/bin/sh\n[ "$*" = "lock setDesign ${id}" ] && echo ok\n`;
@@ -144,15 +143,18 @@ function failedSteps(result) {
 
 describe("the explorer", { concurrency: true, skip: quickshellSkip }, () => {
   test("every tap and key shows its result within 100 ms, and the explorer opens within 1 s", async () => {
-    const results = await Promise.all(Array.from({ length: rounds }, () => run(browse)));
     const limit = (name) => (name === "open" ? usableLimitMs : tapLimitMs);
-    const slowInEveryRound = () => results[0].steps.map(({ name }, at) => [name, Math.min(...results.map((result) => result.steps[at].ms))])
+    const slow = (results) => results[0].steps.map(({ name }, at) => [name, Math.min(...results.map((result) => result.steps[at].ms))])
       .filter(([name, ms]) => ms >= limit(name));
-    for (let extra = 0; extra < extraRounds && slowInEveryRound().length > 0; extra++) results.push(await run(browse));
+    const builtByJump = (results) => Math.min(...results.map((result) => result.steps.find((step) => step.name === "first animation").upAfterPress));
+    const passed = (results) => slow(results).length === 0 && builtByJump(results) === 0;
+    const results = [];
+    do results.push(await run(browse));
+    while (results.length < maxRounds && !passed(results));
     for (const result of results) assert.deepEqual(failedSteps(result), []);
-    assert.deepEqual(slowInEveryRound(), [], "these took too long in every round, in ms");
-    const builtByJump = results.map((result) => result.steps.find((step) => step.name === "first animation").upAfterPress);
-    assert.equal(Math.min(...builtByJump), 0, "a jump must draw the grid before it builds the lock designs of the new cards");
+    assert.deepEqual(slow(results), [], "these took too long in every round, in ms");
+    assert.equal(builtByJump(results), 0, "a jump must draw the grid before it builds the lock designs of the new cards");
+    assert.ok(results.length === 1 || !passed(results.slice(0, -1)), `${results.length} rounds ran, but a round repeats only when all rounds before it were slow`);
   });
 
   test("a design that is found by search and used with Enter becomes the lock design and closes the explorer", async () => {

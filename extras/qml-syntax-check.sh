@@ -1,6 +1,10 @@
 #!/bin/bash
 # Parse every .qml file with qmllint and fail on the ones that cannot be read
-# at all, and on imports that nothing in the file uses. Run by make test.
+# at all, on imports that nothing in the file uses, and on aliases and members
+# that another .qml file of the repo does not have. Run by make test.
+#
+# usage: qml-syntax-check.sh [FILE...]   Check only these files, named from the
+#                                        repo root. Without one, check them all.
 #
 # The other warnings qmllint is better known for are left alone. The
 # designs import Quickshell and the shell's own qs.Commons, neither of which
@@ -26,7 +30,8 @@ if [[ -z $qmllint ]]; then
   exit 0
 fi
 
-mapfile -t files < <(find . -name '*.qml' -not -path './.git/*' | sort)
+files=("$@")
+(( $# )) || mapfile -t files < <(find . -name '*.qml' -not -path './.git/*' | sort)
 if (( ${#files[@]} == 0 )); then
   echo "no QML files found"
   exit 1

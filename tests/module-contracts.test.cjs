@@ -6,65 +6,34 @@ const path = require("node:path");
 const { after, describe, test } = require("node:test");
 const { copyPlugin, offscreenWindow, quickshellSkip, runProbe } = require("./quickshell-probe.cjs");
 
-const root = path.join(__dirname, "..");
-const modulePattern = /^(Service|Explorer|Designer).*\.qml$/;
-
-function findQmllint() {
-  for (const candidate of ["qmllint", "qmllint-qt6", "/usr/lib/qt6/bin/qmllint", "/usr/lib/qt6/libexec/qmllint"]) {
-    if (spawnSync(candidate, ["--version"]).status === 0) return candidate;
-  }
-  return null;
+const extras = path.join(__dirname, "..", "extras");
+const found = spawnSync("bash", ["-c", "PATH=$PATH:/usr/lib/qt6/bin:/usr/lib/qt6/libexec; command -v qmllint || command -v qmllint-qt6"], { encoding: "utf8" });
+const skip = found.status === 0 ? false : "qmllint is not installed";
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "lock-explorer-contracts-"));
+const lintLog = path.join(scratch, "linted");
+if (!skip) {
+  fs.writeFileSync(path.join(scratch, "qmllint"), `#!/bin/bash
+for arg; do [[ $arg == *.qml ]] && echo "$arg" >>"${lintLog}"; done
+exec "${found.stdout.trim()}" "$@"
+`, { mode: 0o755 });
+  process.env.PATH = `${scratch}:${process.env.PATH}`;
 }
 
-const qmllint = findQmllint();
-const skip = qmllint ? false : "qmllint is not installed";
-
-const lintShards = 4;
-const work = { linted: 0, running: 0, peak: 0 };
-
-function lint(dir, files) {
-  work.linted += files.length;
-  work.peak = Math.max(work.peak, ++work.running);
+function check(dir, files) {
   return new Promise((resolve, reject) => {
-    const child = spawn(qmllint, ["--json", "-", ...files], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] });
-    const chunks = [];
-    child.stdout.on("data", (chunk) => chunks.push(chunk));
+    const child = spawn("bash", [path.join(dir, "extras", "qml-syntax-check.sh"), ...files], { stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (output += chunk));
     child.on("error", reject);
-    child.on("close", () => {
-      work.running--;
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")).files);
-      } catch (error) {
-        reject(error);
-      }
-    });
+    child.on("close", (status) => resolve({ status, output }));
   });
 }
 
-function moduleFiles(dir) {
-  return fs.readdirSync(dir).filter((name) => modulePattern.test(name));
-}
-
-async function contractProblems(dir, files) {
-  const localTypes = new Set(fs.readdirSync(dir).filter((name) => name.endsWith(".qml")).map((name) => name.slice(0, -4)));
-  const shards = Array.from({ length: lintShards }, (_, shard) => files.filter((_, at) => at % lintShards === shard));
-  const entries = (await Promise.all(shards.filter((shard) => shard.length).map((shard) => lint(dir, shard)))).flat();
-  assert.deepEqual(entries.map((entry) => path.basename(entry.filename)).sort(), [...files].sort(), "qmllint must report every file");
-  const problems = [];
-  for (const entry of entries) {
-    for (const warning of entry.warnings) {
-      const target = /not found on type "(\w+)"/.exec(warning.message);
-      const broken = warning.id === "unresolved-alias" || warning.id === "alias-cycle"
-        || (warning.id === "missing-property" && target && localTypes.has(target[1]));
-      if (broken) problems.push(`${path.basename(entry.filename)}:${warning.line}: ${warning.message}`);
-    }
-  }
-  return problems;
-}
-
 function brokenCopy(file, from, to) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-explorer-contracts-"));
+  const dir = fs.mkdtempSync(path.join(scratch, "copy-"));
   copyPlugin(dir, [[file, from, to]]);
+  fs.mkdirSync(path.join(dir, "extras"));
+  for (const script of ["qml-syntax-check.sh", "qml-syntax-report.py"]) fs.copyFileSync(path.join(extras, script), path.join(dir, "extras", script));
   return dir;
 }
 
@@ -91,30 +60,21 @@ function nestedRoots(edits = []) {
 const cardModules = ["ExplorerBootPage", "ExplorerCard", "ExplorerGrid", "ExplorerHeader", "ExplorerPreviewPanel", "ExplorerSettingsPage", "ExplorerSettingsPane"];
 
 describe("module contracts", { concurrency: true }, () => {
-  test("qmllint resolves every alias and forwarded member of the split modules", { skip }, async () => {
-    const files = moduleFiles(root);
-    const problems = await contractProblems(root, files);
-    for (const entry of ["Service.qml", "Explorer.qml", "Designer.qml"]) assert.ok(files.includes(entry));
-    assert.deepEqual(problems, []);
-  });
-
-  test("the check rejects an alias to a renamed module property", { skip }, async () => {
-    const dir = brokenCopy("Service.qml", "property alias shell: settingsStore.shell", "property alias shell: settingsStore.shellRenamed");
-    try {
-      assert.match((await contractProblems(dir, ["Service.qml"])).join("\n"), /Service\.qml:\d+: Cannot resolve alias "shell"/);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("the check rejects a forwarder to a missing module method", { skip }, async () => {
-    const dir = brokenCopy("Explorer.qml", "return navigation.nextTourStep()", "return navigation.nextTourStepRenamed()");
-    try {
-      assert.match((await contractProblems(dir, ["Explorer.qml"])).join("\n"), /Explorer\.qml:\d+: Member "nextTourStepRenamed" not found on type "ExplorerNavigation"/);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  const broken = {
+    "an alias to a renamed module property": ["Service.qml", "property alias shell: settingsStore.shell", "property alias shell: settingsStore.shellRenamed",
+      /Service\.qml:\d+:\d+: Cannot resolve alias "shell"/],
+    "a forwarder to a missing module method": ["Explorer.qml", "return navigation.nextTourStep()", "return navigation.nextTourStepRenamed()",
+      /Explorer\.qml:\d+:\d+: Member "nextTourStepRenamed" not found on type "ExplorerNavigation"/],
+    "a design that uses a missing member of the design base": ["designs/Seismograph.qml", "lock.deepen(", "lock.deepenRenamed(",
+      /Seismograph\.qml:\d+:\d+: Member "deepenRenamed" not found on type "Seismograph"/],
+  };
+  for (const [label, [file, from, to, finding]] of Object.entries(broken)) {
+    test(`the QML check rejects ${label}`, { skip }, async () => {
+      const { status, output } = await check(brokenCopy(file, from, to), [file]);
+      assert.equal(status, 1);
+      assert.match(output, finding);
+    });
+  }
 
   test("every module nested in the explorer window receives the explorer root", { skip: quickshellSkip }, async () => {
     const result = await nestedRoots();
@@ -136,8 +96,8 @@ describe("module contracts", { concurrency: true }, () => {
   });
 
   after(() => {
-    if (skip) return;
-    assert.equal(work.linted, moduleFiles(root).length + 2, "lint each module once, and only the edited file of each broken copy");
-    assert.ok(work.peak >= lintShards, `the lint shards must run together, peak was ${work.peak}`);
+    const linted = skip ? [] : fs.readFileSync(lintLog, "utf8").trim().split("\n");
+    fs.rmSync(scratch, { recursive: true, force: true });
+    if (!skip) assert.deepEqual(linted.sort(), Object.values(broken).map(([file]) => file).sort(), "extras-scripts.test.cjs lints the whole repo once, so lint only the edited file of each broken copy here");
   });
 });

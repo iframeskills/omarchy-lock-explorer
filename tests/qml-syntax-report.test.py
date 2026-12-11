@@ -6,9 +6,9 @@ import unittest
 REPORT = Path(__file__).resolve().parents[1] / "extras/qml-syntax-report.py"
 
 class QmlReportTests(unittest.TestCase):
-    def check_report(self, category, severity="warning"):
+    def check_report(self, category, severity="warning", message="fixture"):
         report = {"files": [{"filename": "Service.qml", "warnings": [
-            {"id": category, "type": severity, "message": "fixture", "line": 1}
+            {"id": category, "type": severity, "message": message, "line": 1}
         ]}]}
         return subprocess.run(["python3", str(REPORT), "1"], input=json.dumps(report),
                               text=True, capture_output=True).returncode
@@ -21,6 +21,15 @@ class QmlReportTests(unittest.TestCase):
 
     def test_unused_import_fails(self):
         self.assertEqual(self.check_report("unused-imports", "info"), 1)
+
+    def test_broken_module_contract_fails(self):
+        for category in ("unresolved-alias", "alias-cycle"):
+            with self.subTest(category=category):
+                self.assertEqual(self.check_report(category), 1)
+        for local, status in (("ExplorerNavigation", 1), ("DesignBase", 1), ("QtObject", 0)):
+            with self.subTest(type=local):
+                message = f'Member "gone" not found on type "{local}"'
+                self.assertEqual(self.check_report("missing-property", message=message), status)
 
     def test_unavailable_import_warning_is_allowed(self):
         self.assertEqual(self.check_report("import"), 0)

@@ -98,7 +98,7 @@ describe("extras scripts", { concurrency: true }, () => {
     });
   }
 
-  test("every QML file of the repo parses", async () => {
+  test("every QML file of the repo parses, and resolves its aliases and the members of other files", async () => {
     const { status, output } = await run(path.join(extras, "qml-syntax-check.sh"), { name: "repo-qml" });
     assert.equal(status, 0, output);
   });
