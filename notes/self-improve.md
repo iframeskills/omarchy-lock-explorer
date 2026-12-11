@@ -391,10 +391,39 @@ When more than 80 ms passed between them, the background build had started, and 
 The test now does both in one step, so no time passes between them.
 No test was removed, and the product code did not change.
 
+## 17. The previews rest while the designer covers them
+
+| Measure, median of 5 alternating offscreen runs at 1920 x 1080 | Before | After |
+|---|---|---|
+| Processor use while the designer is open, opened from the Animation tab, as a share of one core | 11.0% | 0.5% |
+| Part of that on the thread that also handles the keys | 10.3% | 0.4% |
+| Processor use while the designer is open, opened from the Styling tab | 0.3% | 0.4% |
+| Opening of the designer, until the second frame, median of 7 runs | 17 ms | 14 ms |
+| Closing of the designer, same method | 14 ms | 14 ms |
+
+The card of the designer lies exactly over the card of the explorer.
+The live previews behind it still ran for as long as the designer was open, although nobody could see them.
+They now rest until the designer closes, and they stay built, so they are back at once.
+A theme can make the menu background see-through, and then the previews show behind the designer and keep running.
+The Styling numbers differ by less than the noise, because few designs there move.
+No test was removed.
+
+A preview takes a picture of itself 1.2 s after it is built, and it skips that picture while it is out of view.
+It now takes the picture when it comes back into view, so a designer that opens quickly does not lose it.
+
+`tests/explorer-pages.test.cjs` is the ratchet.
+It fails when one preview runs behind the designer, when the designer does not cover the explorer exactly, or when the previews do not run again after `Escape`.
+It also fails when the previews rest behind a see-through background, or when a skipped picture is not taken later.
+Four deliberate regressions each made one of these tests fail.
+
 ## Open measurements
 
+- The closed explorer holds 88 MB after a visit to the Styling tab and 149 MB after the Animation tab, where it holds 36 MB before the first visit.
+  Seven visits in a row did not make it grow further, so this is not a leak.
+  A trial that unloaded the previews and dropped their pictures 1 s after the explorer closed gave the same numbers, also when the allocator returned free memory at once.
+  The trial did not count the objects that stayed, so what holds this memory is not known.
+- A hidden lock design uses at most 0.7% of one core, measured for all built-in designs in a window that was shown and then hidden.
 - What remains of a `statusline` paint is about 5 ms for the drawing of 400 pieces and 3 to 5 ms for the decoding of changed rows.
-
 - Processor use of the other animated lock designs, measured 9 to 13 s after the lock, as a share of one core.
   `rain` 10% and `panel` 4%, measured again after change 13 on a quieter machine.
   In `rain` the cost is the full-screen canvas: without any text it still takes 9.7%, where it takes 10.3% with text.

@@ -25,6 +25,23 @@ Item {
     for (var item = ex.card.Window.activeFocusItem; item; item = item.parent) if (item === ex.designerView) return true
     return false
   }
+  function animated(item) {
+    var count = item.animating === true ? 1 : 0
+    for (var i = 0; i < item.children.length; i++) count += animated(item.children[i])
+    return count
+  }
+  function previewsUp() {
+    for (var i = 0; i < 6; i++) {
+      var cell = ex.grid.itemAtIndex(i)
+      if (!cell || !cell.designUp) return false
+    }
+    return true
+  }
+  function covered() {
+    var cover = ex.designerView.parent.parent
+    var at = cover.mapToItem(ex.card, 0, 0)
+    return at.x === 0 && at.y === 0 && cover.width === ex.card.width && cover.height === ex.card.height && cover.radius === ex.card.radius
+  }
   Timer {
     id: poll
     interval: 10; repeat: true
@@ -48,8 +65,8 @@ Item {
 `;
 }
 
-async function run(steps) {
-  return runProbe(pagesProbe(steps), offscreenExplorer, { commons: themedCommons, tools: { "omarchy-shell": refuse, curl: refuse, "notify-send": refuse } });
+async function run(steps, { edits = [], commons = themedCommons } = {}) {
+  return runProbe(pagesProbe(steps), [...offscreenExplorer, ...edits], { commons, tools: { "omarchy-shell": refuse, curl: refuse, "notify-send": refuse } });
 }
 
 describe("the designer and the settings pages", { concurrency: true, skip: quickshellSkip }, () => {
@@ -110,4 +127,36 @@ describe("the designer and the settings pages", { concurrency: true, skip: quick
       delete seen.atOnce;
       assert.deepEqual(seen, { nodes: true, error: "", focused: true, filled: true, designing: false, open: true, gridFocused: true });
     });
+
+  const overPreviews = `[
+    { run: function() { ex.open("{}"); ex.mainTab = "animation" } },
+    { until: previewsUp, run: function() { seen.before = animated(ex.card) >= 7; ex.openDesigner(layout) } },
+    { until: function() { return built().designer && canvasFocused() }, run: function() {
+      seen.covered = covered()
+      seen.behind = animated(ex.card)
+      key(Qt.Key_Escape)
+      seen.after = animated(ex.card) >= 7
+    } },
+  ]`;
+  test("the previews rest while the designer covers them, and run again when it closes", async () => {
+    assert.deepEqual(await run(overPreviews), { before: true, covered: true, behind: 0, after: true });
+  });
+
+  test("the previews keep running behind the designer of a theme with a see-through menu", async () => {
+    const commons = { ...themedCommons, Color: themedCommons.Color.replace('menu: QtObject {\n    property color background: "#202020"', 'menu: QtObject {\n    property color background: "#80202020"') };
+    assert.notEqual(commons.Color, themedCommons.Color);
+    const seen = await run(overPreviews, { commons });
+    assert.ok(seen.behind >= 7, `${seen.behind} previews run`);
+  });
+
+  test("a picture of a preview that came due behind the designer is taken after it closes", async () => {
+    const edits = [["ExplorerGrid.qml", "id: grabTimer; interval: 1200;", "id: grabTimer; interval: 100;"], ["ExplorerGrid.qml", "id: regrabTimer; interval: 3500;", "id: regrabTimer; interval: 100;"]];
+    const seen = await run(`[
+      { run: function() { ex.open("{}") } },
+      { until: function() { var cell = ex.grid.itemAtIndex(0); return cell && cell.designUp }, run: function() { ex.openDesigner(layout); seen.openedAt = Date.now() } },
+      { until: function() { return Date.now() - seen.openedAt > 400 }, run: function() { seen.behind = ex.thumbFor(ex.designs[0].id).length > 0; delete seen.openedAt; key(Qt.Key_Escape) } },
+      { until: function() { return ex.thumbFor(ex.designs[0].id).length > 0 }, run: function() { seen.after = ex.thumbFor(ex.designs[0].id).length > 0 } },
+    ]`, { edits });
+    assert.deepEqual(seen, { behind: false, after: true });
+  });
 });

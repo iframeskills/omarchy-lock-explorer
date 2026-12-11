@@ -56,6 +56,7 @@ Column {
       scale: (parent.width - 2) / root.panel.width
       transformOrigin: Item.TopLeft
       enabled: false   // never let the preview's input steal keyboard focus
+      visible: !root.previewsCoveredByDesigner
       LockHost {
         anchors.fill: parent
         designId: root.selectedDesign ? root.selectedDesign.id : root.activeDesignId

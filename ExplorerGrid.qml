@@ -32,7 +32,7 @@ GridView {
     readonly property bool active: modelData.id === root.activeDesignId
     // A preview is a whole lock screen, so only the ones on screen are
     // worth drawing. The rest stay built but out of the scene graph.
-    readonly property bool inView: (y + height > root.grid.contentY - root.grid.cellHeight / 2)
+    readonly property bool inView: !root.previewsCoveredByDesigner && (y + height > root.grid.contentY - root.grid.cellHeight / 2)
       && (y < root.grid.contentY + root.grid.height + root.grid.cellHeight / 2)
     width: root.grid.cellWidth
     height: root.grid.cellHeight
@@ -57,6 +57,7 @@ GridView {
       if (cachedThumb.length === 0) grabTimer.restart()
     }
     onCachedThumbChanged: if (cachedThumb.length === 0 && designUp) grabTimer.restart()
+    onInViewChanged: if (inView && designUp && cachedThumb.length === 0) grabTimer.restart()
     Timer { id: thumbnailRevealTimer; interval: 700; onTriggered: cell.liveShown = true }
     // A first picture soon, so a quick change of tab already has one,
     // and a second once slow wallpapers and intros have finished.

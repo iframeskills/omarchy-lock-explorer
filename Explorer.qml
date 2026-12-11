@@ -357,6 +357,7 @@ Item {
   // Live previews start one after another, from the top-left of what is on
   // screen, rather than all at once and finishing in whatever order.
   property int thumbSlots: 0
+  readonly property bool previewsCoveredByDesigner: designing && background.a === 1
   readonly property int gridTopRow: root.grid.cellHeight > 0 ? Math.floor(root.grid.contentY / root.grid.cellHeight) : 0
   onGridTopRowChanged: thumbSlots = 0
   Timer {
