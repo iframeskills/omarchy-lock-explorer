@@ -4,38 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { after, before, describe, test } = require("node:test");
-const { offscreenWindow, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
-
-const sessionLock = `import QtQuick
-import Quickshell
-Item {
-  id: lock
-  default property Component surface
-  property bool locked: false
-  property bool secure: false
-  readonly property var window: loader.item
-  signal lockStateChanged
-  signal secureStateChanged
-  function focused() {
-    var at = window ? window.contentItem.Window.window.activeFocusItem : null
-    return at !== null && at.echoMode !== undefined
-  }
-  onLockedChanged: {
-    if (locked) {
-      lockStateChanged()
-      Qt.callLater(function() { lock.secure = lock.locked; lock.secureStateChanged() })
-    } else if (secure) {
-      secure = false
-      secureStateChanged()
-    }
-  }
-  LazyLoader { id: loader; active: lock.locked; component: lock.surface }
-}
-`;
-
-const desktopCommands = ["omarchy-system-wake", "omarchy-system-reboot", "omarchy-system-shutdown", "omarchy-brightness-keyboard", "omarchy-brightness-display",
-  "omarchy-hyprland-session-locked", "omarchy-shell", "omarchy-theme-bg-set", "omarchy-file-select", "omarchy-launch-editor", "hyprctl", "notify-send", "systemctl",
-  "udevadm", "fprintd-list", "curl", "check-face", "check-fido2"];
+const { desktopCommands, offscreenService, quickshellSkip, runProbe, standInSessionLock, themedCommons } = require("./quickshell-probe.cjs");
 
 const serviceProbe = (steps) => `import QtQuick
 import QtTest
@@ -116,10 +85,7 @@ describe("the lock service with a real login check and a stand-in for the sessio
     const tools = Object.fromEntries(desktopCommands.map((command) => [command, `#!/bin/bash\necho "${command} $*" >> '${calls}'\n${commands[command] || "exit 1"}\n`]));
     const pamContexts = (file) => [file, /^( *)config: "omarchy-lock-/gm, `$1configDirectory: "${pamDir}"\n$1config: "omarchy-lock-`];
     const result = await runProbe(serviceProbe(steps), [
-      ...offscreenWindow("ServicePreview.qml"),
-      ["ServiceSessionLock.qml", "import Quickshell.Wayland\n", ""],
-      ["ServiceSessionLock.qml", "  WlSessionLock {", "  StandInSessionLock {"],
-      ["ServiceSessionLock.qml", "    WlSessionLockSurface {", "    FloatingWindow {\n      visible: true; implicitWidth: 1280; implicitHeight: 720"],
+      ...offscreenService,
       ["Service.qml", "  id: root\n", "  id: root\n  property int wakes: 0\n  property int blanks: 0\n"],
       ["ServiceSessionLock.qml", "    id: wakeProcess\n", "    id: wakeProcess\n    onStarted: root.wakes += 1\n"],
       ["ServiceSessionLock.qml", "    id: blankProcess\n", "    id: blankProcess\n    onExited: root.blanks += 1\n"],
@@ -132,7 +98,7 @@ describe("the lock service with a real login check and a stand-in for the sessio
       pamContexts("ServiceAuthentication.qml"),
       pamContexts("ServiceSecurityKey.qml"),
       ...edits,
-    ], { commons: themedCommons, tools, files: { "StandInSessionLock.qml": sessionLock } });
+    ], { commons: themedCommons, tools, files: standInSessionLock });
     if (result.hung && runs > 1) return runService(name, steps, { pam, commands, edits, stack, password }, runs - 1);
     const lines = (file) => fs.existsSync(path.join(home, file)) ? fs.readFileSync(path.join(home, file), "utf8").split("\n").filter(Boolean) : [];
     return { ...result, calls: lines("calls"), passwords: lines("passwords"), pins: lines("pins"), rounds: lines("rounds").length };

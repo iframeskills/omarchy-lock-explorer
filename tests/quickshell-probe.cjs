@@ -75,9 +75,47 @@ const offscreenExplorer = [
   ["Explorer.qml", "    interval: 40\n", "    interval: 5\n"],
 ];
 
+const standInSessionLock = { "StandInSessionLock.qml": `import QtQuick
+import Quickshell
+Item {
+  id: lock
+  default property Component surface
+  property bool locked: false
+  property bool secure: false
+  readonly property var window: loader.item
+  signal lockStateChanged
+  signal secureStateChanged
+  function focused() {
+    var at = window ? window.contentItem.Window.window.activeFocusItem : null
+    return at !== null && at.echoMode !== undefined
+  }
+  onLockedChanged: {
+    if (locked) {
+      lockStateChanged()
+      Qt.callLater(function() { lock.secure = lock.locked; lock.secureStateChanged() })
+    } else if (secure) {
+      secure = false
+      secureStateChanged()
+    }
+  }
+  LazyLoader { id: loader; active: lock.locked; component: lock.surface }
+}
+` };
+
+const desktopCommands = ["omarchy-system-wake", "omarchy-system-reboot", "omarchy-system-shutdown", "omarchy-brightness-keyboard", "omarchy-brightness-display",
+  "omarchy-hyprland-session-locked", "omarchy-shell", "omarchy-theme-bg-set", "omarchy-file-select", "omarchy-launch-editor", "hyprctl", "notify-send", "systemctl",
+  "udevadm", "fprintd-list", "curl", "check-face", "check-fido2"];
+
+const offscreenService = [
+  ...offscreenWindow("ServicePreview.qml"),
+  ["ServiceSessionLock.qml", "import Quickshell.Wayland\n", ""],
+  ["ServiceSessionLock.qml", "  WlSessionLock {", "  StandInSessionLock {"],
+  ["ServiceSessionLock.qml", "    WlSessionLockSurface {", "    FloatingWindow {\n      visible: true; implicitWidth: 1280; implicitHeight: 720"],
+];
+
 const bareCommons = Object.fromEntries(["Style", "Color", "Settings"].map((name) => [name, "pragma Singleton\nimport QtQml\nQtObject {}\n"]));
 
-function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, files = {}, scale = 1 } = {}) {
+function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, files = {}, home: homeFiles = {}, scale = 1 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-explorer-probe-"));
   const shell = path.join(dir, "shell");
   try {
@@ -99,6 +137,12 @@ function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, files 
   const home = path.join(dir, "home");
   const runtime = path.join(dir, "runtime");
   fs.mkdirSync(home);
+  for (const [name, source] of Object.entries(homeFiles)) {
+    const file = path.join(home, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (typeof source === "function") source(file);
+    else fs.writeFileSync(file, source);
+  }
   fs.mkdirSync(runtime, { mode: 0o700 });
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, XDG_RUNTIME_DIR: runtime, XDG_CONFIG_HOME: path.join(home, ".config"),
     XDG_STATE_HOME: path.join(home, ".state"), XDG_CACHE_HOME: path.join(home, ".cache"), QT_QPA_PLATFORM: "offscreen", QT_SCALE_FACTOR: String(scale) };
@@ -128,4 +172,4 @@ function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, files 
   });
 }
 
-module.exports = { copyPlugin, offscreenExplorer, offscreenWindow, quickshellSkip, runProbe, themedCommons };
+module.exports = { copyPlugin, desktopCommands, offscreenExplorer, offscreenService, offscreenWindow, quickshellSkip, runProbe, standInSessionLock, themedCommons };

@@ -615,6 +615,38 @@ No test was removed.
 The probe helper now stops the whole process group of a test when Quickshell ends.
 Before this, each run of `tests/lock-fallback.test.cjs` left one blocked process behind.
 
+## 26. The saved settings have tests, and a clip with capitals in its name can be the boot screen
+
+| Measure | Before | After |
+|---|---|---|
+| Settings with a test that they last over a restart | 0 | 35 |
+| Saved boot choice after a pick of the clip `My Clip.MP4` | `video:my clip.mp4`, a file that does not exist | `video:My Clip.MP4` |
+| Wall time of `make test` | 7.0 s, one run | 6.5, 7.0 and 9.4 s, three runs |
+
+`setBoot` in `ServiceBoot.qml` changed the whole choice to small letters, also the name of the file.
+For a clip or a boot layout with a capital in its name, the saved choice then named a file that does not exist.
+The choice also no longer matched the clip, so the two checks that protect a clip in use, or free the boot screen when it is deleted, did not see it.
+Now only the part before the colon changes to small letters.
+Names of designs still work in any case.
+A choice that an earlier version saved in small letters stays wrong until the user picks the card again.
+
+`tests/settings.test.cjs` runs the real `Service.qml` with a stand-in for the part of Omarchy that writes `shell.json`.
+It changes 35 settings one after the other, restarts the service, reads them back, refuses wrong values, and puts every setting back.
+It fails when a change writes the file more than once, when a setting takes 100 ms or more, or when another entry in the file changes.
+The slowest setting took 1 ms in the run that was looked at.
+The other tests cover these cases:
+
+- The settings come back from the copy after the plugin was removed and added again.
+- A copy that is a link, too large, cut off or not an object is not used.
+- A `shell.json` that is cut off for a moment keeps the settings.
+- The design follows the theme, and the favorites take turns.
+- A clip stays while it is the boot screen, and its deletion frees the boot screen.
+
+Eight deliberate regressions were tried.
+Six made a test fail at once, and the two tests that missed one were repaired and then failed too.
+After that, 48 runs of the file, 12 at a time, had no failure.
+No test was removed.
+
 ## Open measurements
 
 - A fingerprint, camera or security key check can hang inside Quickshell like the password check in change 25, and nothing starts it again.
