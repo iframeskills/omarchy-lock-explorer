@@ -100,7 +100,7 @@ Item {
 `;
 
 const open = `{ name: "open", act: function() { ex.open("{}") }, check: function() { return ex.opened && ex.grid.count > 20 && ex.grid.width > 900 } }`;
-const previewsUp = `ready: function() { return ex.thumbSlots >= ex.columns * 5 }`;
+const previewsUp = `ready: function() { return ex.thumbSlots >= ex.previewSlots }`;
 
 const browse = `[${open},
   { name: "last design", ${previewsUp}, act: function() { key(Qt.Key_End) }, check: function() { return ex.selectedIndex === last() } },

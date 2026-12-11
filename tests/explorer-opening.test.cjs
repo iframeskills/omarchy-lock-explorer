@@ -4,7 +4,10 @@ const { offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("
 
 const refuse = "#!/bin/sh\nexit 1\n";
 
+const ownDesign = 'import QtQuick\nimport "../shell/app/designs"\n\nDesignBase {}\n';
+
 const openingProbe = ({ design, view, favorites = [], tab = "", ready, result }) => `import QtQuick
+import Quickshell
 Item {
   id: rig
   property int tries: 0
@@ -15,7 +18,7 @@ Item {
     property string backgroundPath: ""
     property bool tourSeen: true
     property var favorites: ${JSON.stringify(favorites)}
-    property var userDesigns: [{ id: "my-own", name: "Own", description: "", tags: ["custom"], path: "file:///missing/Own.qml" }]
+    property var userDesigns: [{ id: "my-own", name: "Own", description: "", tags: ["custom"], path: "file://" + Quickshell.env("HOME") + "/Own.qml" }]
   }
   Explorer { id: ex; service: lockService }
   function cellsOnScreen() {
@@ -43,7 +46,7 @@ Item {
 `;
 
 const run = (options, edits = []) => runProbe(openingProbe(options), [...offscreenExplorer, ...edits],
-  { commons: themedCommons, tools: { "omarchy-shell": refuse, curl: refuse, "notify-send": refuse } });
+  { commons: themedCommons, home: { "Own.qml": ownDesign }, tools: { "omarchy-shell": refuse, curl: refuse, "notify-send": refuse } });
 
 const selection = (view) => ({
   view,
@@ -73,4 +76,16 @@ describe("the explorer opens", { concurrency: true, skip: quickshellSkip }, () =
   test("on the first styling when the design in use is in no tab", async () => {
     assert.deepEqual(await run({ design: "companion", ...selection("full") }), { tab: "styling", selected: "card", onScreen: true });
   });
+
+  for (const [width, height] of [[1920, 1080], [2560, 1440], [3840, 2160], [1440, 2560]])
+    test(`with a preview in every card on a screen of ${width} x ${height}`, async () => {
+      const size = ["ExplorerWindow.qml", "implicitWidth: 1920\n  implicitHeight: 1080\n", `implicitWidth: ${width}\n  implicitHeight: ${height}\n`];
+      const seen = await run({
+        design: "card",
+        view: "full",
+        ready: "ex.grid.height > 0 && cellsOnScreen().length > 0 && cellsOnScreen().every(function(cell) { return cell.designUp })",
+        result: `{ height: ex.panel.height, empty: cellsOnScreen().filter(function(cell) { return !cell.designUp }).map(function(cell) { return cell.index }) }`,
+      }, [size]);
+      assert.deepEqual(seen, { height, empty: [] });
+    });
 });

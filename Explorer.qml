@@ -358,12 +358,15 @@ Item {
   // screen, rather than all at once and finishing in whatever order.
   property int thumbSlots: 0
   readonly property bool previewsCoveredByDesigner: designing && background.a === 1
-  readonly property int gridTopRow: root.grid.cellHeight > 0 ? Math.floor(root.grid.contentY / root.grid.cellHeight) : 0
+  readonly property int gridTopRow: root.grid.cellHeight > 0 ? Math.max(0, Math.floor((root.grid.contentY - root.grid.originY) / root.grid.cellHeight)) : 0
+  // Every row that can be in view at once: a card counts as in view up to
+  // half a row below the grid, and the top row can be partly scrolled away.
+  readonly property int previewSlots: root.grid.cellHeight > 0 ? columns * (Math.ceil(root.grid.height / root.grid.cellHeight + 0.5) + 1) : 0
   onGridTopRowChanged: thumbSlots = 0
   Timer {
     interval: 40
     repeat: true
-    running: root.opened && !root.sideView && root.gridTab && root.thumbSlots < root.columns * 5
+    running: root.opened && !root.sideView && root.gridTab && root.thumbSlots < root.previewSlots
     onTriggered: root.thumbSlots += 1
   }
   readonly property var designs: {
