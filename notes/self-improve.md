@@ -464,8 +464,38 @@ It fails when a frame draws more than 5% above the new share, which is 3.2% to 5
 It also fails when a run that did not change is placed again, or when a tall character leaves a trace.
 Five deliberate regressions each made one of these tests fail.
 
+## 20. The scripts that edit the user's own files have tests, and no longer damage them
+
+| Measure | Before | After |
+|---|---|---|
+| Tests in `make test` for `install.sh`, `bar-icon.sh` and `doctor.sh` | 0 | 30 |
+| Valid Omarchy menu files, of the 8 shapes in the test, that stay valid after `install.sh` | 2 | 8 |
+| Unreadable user files that a script overwrites, of 2 | 2 | 0 |
+
+This entry is about correctness, and no speed changed.
+The new test file takes about 0.4 s alone.
+
+`extras/install.sh` adds one line to the menu file of the user, and it took the last line with a `}` for the end of the menu.
+A file such as `{}`, an empty file, or a comment with a `}` at the end thus became invalid, and Omarchy then shows none of the user's own entries.
+The script now finds the closing brace itself, and starts a menu when the file holds none.
+When the file is cut off before its first closing brace, the script stops and changes nothing.
+
+Both `install.sh` and `extras/bar-icon.sh` replaced a file that they could not read, and reported success.
+They now stop before they write.
+`bar-icon.sh` also reported success for a file with only blank lines, where it added nothing, and now reports an error.
+No test was removed.
+
+`tests/user-files.test.cjs` is the lock.
+With the old scripts, 12 of its 30 tests fail.
+It also covers `doctor.sh --fix`, which moves a second copy of the plugin: it never replaces an earlier backup, and it leaves other plugins alone.
+Five deliberate regressions in `doctor.sh` and `bar-icon.sh` each made one of these tests fail.
+
 ## Open measurements
 
+- The service starts `readlink` every 5 s to see a new wallpaper, and this is not worth a change.
+  One look costs about 0.6 ms of processor time with the started process included, which is about 0.01% of one core.
+- `install.sh` puts its entry at the top level of the menu file.
+  Omarchy also accepts a file with all entries inside `"items"`, and then ignores the top level, so the entry does not show there.
 - The first page of the grid leaves previews empty on a tall screen, and this is a defect, not a speed cost.
   At 2560 x 1440 and 3840 x 2160 without scaling, rows 5 and lower had no live preview 14 s after the explorer opened.
   `gridTopRow` in `Explorer.qml` is -1 at the top, because the grid starts 4 pixels above its first row, and `thumbSlots` stops at five rows.
