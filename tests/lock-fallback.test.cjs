@@ -129,8 +129,8 @@ describe("a lock screen whose design does not load", { concurrency: true, skip: 
     const { builds } = await runProbe(lockedWith(design, `
     { ready: function() { return host.item !== null && focused() }, then: function() { run(["cp", "--", "${edited}", "${design.path}"]) } },
     { ready: function() { return !shell.running }, then: function() { host.revision++ } },
-    { ready: function() { return host.item !== null && host.item.edited === true }, then: function() { seen.builds = host.builds } },`), [importFromCopy,
-      ["LockHost.qml", "  function rebuildUser() {", "  property int builds: 0\n  function rebuildUser() {\n    builds++"],
+    { ready: function() { return host.item !== null && host.item.edited === true && host.readerIdle }, then: function() { seen.builds = host.builds } },`), [importFromCopy,
+      ["LockHost.qml", "  function rebuildUser() {", "  property int builds: 0\n  readonly property bool readerIdle: userFile.exited && userFile.streamed && !userFile.pending\n  function rebuildUser() {\n    builds++"],
     ], { ...offline, tools: { ...offline.tools, ...countReads } });
     assert.equal(builds, 2);
     assert.equal(fs.readFileSync(reads, "utf8"), "read\nread\n");
