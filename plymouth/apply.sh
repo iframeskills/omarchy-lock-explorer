@@ -57,24 +57,34 @@ pack_theme() {
   echo "$tar"
 }
 
-target="${1:?usage: apply.sh <design|stock> [--stage-only]}"
-stage_only="${2:-}"
+if [[ $# == 1 ]]; then
+  mode=apply
+elif [[ $# == 2 && $1 != stock && $2 == --stage-only ]]; then
+  mode=stage
+else
+  echo "Usage: apply.sh <design> [--stage-only] or apply.sh stock" >&2
+  exit 2
+fi
+target=$1
 
 # The target names a generator directory or a file under one of the plugin's
 # folders, and is written into the generated script and the state file: it
 # comes from the shell's saved settings, so it is held to a name pattern
 # rather than trusted. No path separators, no leading dot.
 case $target in
-  custom:* | video:* | snapshot:*)
-    [[ ${target#*:} =~ ^[A-Za-z0-9_-][A-Za-z0-9._\ -]{0,127}$ ]] ;;
-  *) [[ $target =~ ^[a-z0-9-]{1,32}$ ]] ;;
+  video:*)
+    [[ ${target#*:} =~ ^[A-Za-z0-9_-][A-Za-z0-9._\ -]{0,127}$ && $target != *..* ]] ;;
+  custom:* | snapshot:*)
+    [[ ${target#*:} =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ && ${#target} -le 80 ]] ;;
+  stock) ;;
+  custom) false ;;
+  *) [[ $target =~ ^[a-z0-9][a-z0-9-]{0,31}$ && -f $here/$target/generate.sh ]] ;;
 esac || { echo "Refusing boot screen target: $target" >&2; exit 1; }
 
 state_dir="$HOME/.local/state/omarchy"
 state_file="$state_dir/lock-explorer-boot"
-mkdir -p "$state_dir"
 
-if [[ $target == stock ]]; then
+if [[ $mode == apply && $target == stock ]]; then
   stock_dir="${OMARCHY_PATH:-$HOME/.local/share/omarchy}/default/plymouth"
   if [[ ! -f $stock_dir/omarchy.plymouth ]]; then
     echo "Cannot find the stock Omarchy plymouth theme at $stock_dir" >&2
@@ -83,6 +93,7 @@ if [[ $target == stock ]]; then
   stock_tar=$(pack_theme "$stock_dir")
   trap 'rm -f "$stock_tar"' EXIT
   pkexec bash "$here/install-root.sh" stock < "$stock_tar"
+  mkdir -p "$state_dir"
   echo stock > "$state_file"
   rm -f "$state_dir/lock-explorer-boot-preview.png"
   echo "Restored the stock boot screen."
@@ -90,6 +101,7 @@ if [[ $target == stock ]]; then
 fi
 
 staging=$(mktemp -d)
+trap 'rm -rf "$staging"' EXIT
 
 case $target in
   video:*)
@@ -130,17 +142,11 @@ case $target in
     bash "$here/custom/generate.sh" "$staging" "$tmpconf" "$target"
     rm -f "$tmpconf"
     ;;
-  *)
-    generator="$here/$target/generate.sh"
-    if [[ ! -f $generator ]]; then
-      echo "No boot screen twin for design '$target'" >&2
-      exit 1
-    fi
-    bash "$generator" "$staging"
-    ;;
+  *) bash "$here/$target/generate.sh" "$staging" ;;
 esac
 
-if [[ $stage_only == --stage-only ]]; then
+if [[ $mode != apply ]]; then
+  trap - EXIT
   echo "$staging"
   exit 0
 fi
@@ -165,6 +171,7 @@ fi
 # One line in the state file the shell reads back: held to a name pattern.
 theme_name=$(f="$HOME/.local/state/omarchy/current/theme.name"; [[ -f $f && ! -L $f ]] && head -c 128 -- "$f" | head -n 1) || true
 [[ $theme_name =~ ^[A-Za-z0-9._-]{1,64}$ && $theme_name != *..* ]] || theme_name=unknown
+mkdir -p "$state_dir"
 echo "$target $theme_name" > "$state_file"
 [[ -f $staging/preview.png ]] && cp "$staging/preview.png" "$state_dir/lock-explorer-boot-preview.png"
 echo "Boot screen set to $target."
