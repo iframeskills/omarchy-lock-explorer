@@ -6,9 +6,9 @@
 # Usage:
 #   genlock.sh preview <layout.conf> <name> <preview.png>
 #       renders the preview PNG only and writes nothing in lock-designs
-#   genlock.sh save <name> [preview.png]
+#   genlock.sh save <name>
 #       saves the layout read from stdin as boot-designs/<name>.conf, then
-#       writes its twin and its preview
+#       writes its twin; previews.sh draws the new picture
 #   genlock.sh create <template.conf>
 #       saves the template under a name that neither folder uses yet, writes
 #       its twin and prints the name
@@ -19,7 +19,9 @@
 # a layout's name may be the user's own. save and remove replace or delete it
 # only when it is an unchanged twin: its first line carries the sha256 of the
 # rest of the file, or, for a twin written before that line existed, it is
-# byte for byte what the layout it came from gives. Anything else is kept.
+# byte for byte what the layout it came from gives. Anything else is kept. The
+# write or removal itself is conditional on the bytes that were checked
+# (put_new, put_same, drop_same), so a design written in between is kept too.
 set -euo pipefail
 here="$(dirname "$(realpath "$0")")"
 # shellcheck source=plymouth/common.sh
@@ -27,7 +29,7 @@ source "$here/../common.sh"
 # shellcheck source=extras/safe-paths.sh
 source "$here/../../extras/safe-paths.sh"
 
-usage() { echo "usage: genlock.sh preview <layout.conf> <name> <preview.png> | save <name> [preview.png] | create <template.conf> | remove <name>" >&2; exit 2; }
+usage() { echo "usage: genlock.sh preview <layout.conf> <name> <preview.png> | save <name> | create <template.conf> | remove <name>" >&2; exit 2; }
 # The name becomes a file name and sits in a QML comment.
 check_name() { [[ $1 =~ ^[A-Za-z0-9_-]{1,64}$ ]] || { echo "Refusing layout name: $1" >&2; exit 1; }; }
 
@@ -186,28 +188,38 @@ twin_file() {
   printf '%s%s.conf sha256:%s\n%s' "$twin_mark" "$1" "$sum" "$body"
 }
 
-# twin_free <name> [layout.conf]: true when lock-designs/<name>.qml is missing
-# or is an unchanged twin of boot-designs/<name>.conf; layout.conf is the
-# layout an older unmarked twin would have come from.
-twin_free() {
-  local file="$lock_dir/$1.qml" first sum
-  [[ -e $file || -L $file ]] || return 0
-  [[ -f $file && ! -L $file ]] || return 1
+# twin_state <name> [layout.conf]: "absent" when lock-designs/<name>.qml is
+# missing, "sha256:<hex>" of its bytes when it is an unchanged twin of
+# boot-designs/<name>.conf, and nothing when it is anything else. layout.conf
+# is the layout an older unmarked twin would have come from.
+twin_state() {
+  local file="$lock_dir/$1.qml" first sum whole
+  [[ -e $file || -L $file ]] || { echo absent; return; }
+  [[ -f $file && ! -L $file ]] || return 0
+  whole=$(sha256sum < "$file"); whole=${whole%% *}
   IFS= read -r first < "$file" || true
   if [[ $first == "$twin_mark$1.conf sha256:"* ]]; then
     sum=$(tail -n +2 -- "$file" | sha256sum)
-    [[ ${first##* sha256:} == "${sum%% *}" ]]
-    return
+    [[ ${first##* sha256:} == "${sum%% *}" ]] && echo "sha256:$whole"
+    return 0
   fi
-  [[ -n ${2:-} && -f $2 ]] || return 1
+  [[ -n ${2:-} && -f $2 ]] || return 0
   read_layout "$2"
-  cmp -s -- "$file" <(twin_body "$1")
+  if cmp -s -- "$file" <(twin_body "$1"); then echo "sha256:$whole"; fi
 }
 
-# publish <name>: write the twin of the layout read last.
+# publish <name> <state>: write the twin of the layout read last over what
+# twin_state found, unless that changed since. Prints what happened.
 publish() {
+  local rc=0
   safe_dir "$lock_dir"
-  twin_file "$1" | put_file "$lock_dir" "$1.qml"
+  case $2 in
+    absent) twin_file "$1" | put_new "$lock_dir" "$1.qml" || rc=$? ;;
+    sha256:*) twin_file "$1" | put_same "$lock_dir" "$1.qml" "${2#sha256:}" || rc=$? ;;
+    *) rc=3 ;;
+  esac
+  if (( rc == 0 )); then echo "twin written"
+  else echo "twin kept: lock-designs/$1.qml is not an unchanged twin"; fi
 }
 
 # render_preview <preview.png>: the preview of the layout read last (720x405).
@@ -237,12 +249,11 @@ if [[ $entry != none ]]; then
   bg_i=$(hex_ints "$bg_t")
   args+=( \( -size 190x24 xc:none -draw "fill rgba($bg_i,0.55) roundrectangle 0,0 189,23 $([[ $entry == line ]] && echo 0 || echo 12),$([[ $entry == line ]] && echo 0 || echo 12)" \) -geometry +0+$ey -composite )
 fi
-local pv_tmp
 pv_tmp=$(mktemp --suffix=.png)
+trap 'rm -f -- "$pv_tmp"' EXIT
 args+=( "${fast_png[@]}" "$pv_tmp" )
-"${args[@]}" || { rm -f -- "$pv_tmp"; return 1; }
+"${args[@]}"
 put_file "$(dirname "$preview_out")" "$(basename "$preview_out")" < "$pv_tmp"
-rm -f -- "$pv_tmp"
 }
 
 cmd=${1:-}; (( $# )) && shift
@@ -255,33 +266,31 @@ case "$cmd" in
     render_preview "$3"
     ;;
   save)
-    (( $# == 1 || $# == 2 )) || usage
+    (( $# == 1 )) || usage
     check_name "$1"
     conf="$boot_dir/$1.conf"
     safe_dir "$boot_dir"
-    ours=0
-    twin_free "$1" "$conf" && ours=1
+    state=$(twin_state "$1" "$conf")
     put_file "$boot_dir" "$1.conf"
     read_layout "$conf"
-    if (( ours )); then publish "$1"; echo "twin written"
-    else echo "twin kept: lock-designs/$1.qml is not an unchanged twin"; fi
-    [[ -z ${2:-} ]] || render_preview "$2"
+    publish "$1" "$state"
     ;;
   create)
     (( $# == 1 )) || usage
     [[ -f $1 ]] || { echo "No such layout: $1" >&2; exit 1; }
     safe_dir "$boot_dir"
-    name=my-boot; i=2
-    while design_name_taken "$name"; do name="my-boot-$i"; i=$((i + 1)); done
-    put_file "$boot_dir" "$name.conf" < "$1"
+    template=$1
+    copy_template() { cat -- "$template"; }
+    name=$(claim_file "$boot_dir" my-boot - .conf copy_template)
     read_layout "$boot_dir/$name.conf"
-    publish "$name"
+    publish "$name" absent >&2
     echo "$name"
     ;;
   remove)
     (( $# == 1 )) || usage
     check_name "$1"
-    if twin_free "$1" "$boot_dir/$1.conf"; then drop_file "$lock_dir" "$1.qml"; fi
+    state=$(twin_state "$1" "$boot_dir/$1.conf")
+    [[ $state != sha256:* ]] || drop_same "$lock_dir" "$1.qml" "${state#sha256:}" || true
     rm -f -- "$boot_dir/$1.conf"
     ;;
   *) usage ;;

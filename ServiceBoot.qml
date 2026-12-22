@@ -364,17 +364,28 @@ esac
   }
 
   property string bootSaveName: ""
-  // The layout, its lock design twin and the twin's picture in one go; the
-  // twin is only replaced while it is unchanged (genlock.sh save).
+  // Layout text waiting for the save that is running, by layout name; only
+  // the newest text of each layout is kept. The form saves as you type, so
+  // a save arriving mid-write must wait, never be dropped.
+  property var bootSavesPending: ({})
+  property bool bootSaving: false
+  // The layout and its lock design twin, which is only replaced while it is
+  // an unchanged twin (genlock.sh save). The pictures follow from
+  // refreshBootPreviews, which redraws any older than its layout.
   function saveBootDesign(name, content) {
     if (!root.layoutNameValid(name)) return false
     var text = String(content || "")
     if (text.length > 65536) return false
+    if (bootSaving) {
+      var pending = Object.assign({}, bootSavesPending)
+      pending[String(name)] = text
+      bootSavesPending = pending
+      return true
+    }
     root.bootSaveName = String(name)
-    var previews = root.stateHome + "/omarchy/lock-explorer-boot-previews"
-    bootSaveProc.command = ["bash", "-c", 'printf %s "$2" | bash "$1" save "$3" "$4"',
-      "--", root.pluginDir + "/plymouth/custom/genlock.sh", text, root.bootSaveName,
-      previews + "/custom-" + root.bootSaveName + "-lock-" + root.bootCurrentTheme + ".png"]
+    bootSaveProc.command = ["bash", "-c", 'printf %s "$2" | bash "$1" save "$3"',
+      "--", root.pluginDir + "/plymouth/custom/genlock.sh", text, root.bootSaveName]
+    bootSaving = true
     bootSaveProc.running = true
     return true
   }
@@ -386,9 +397,22 @@ esac
       waitForEnd: true
     }
     onExited: function(exitCode) {
+      root.logEvent("boot-design-saved=" + exitCode + " " + String(bootSaveOut.text || "").trim())
+      bootSaving = false
+      var names = Object.keys(bootSavesPending)
+      if (names.length > 0) {
+        var pending = Object.assign({}, bootSavesPending)
+        var text = pending[names[0]]
+        delete pending[names[0]]
+        bootSavesPending = pending
+        // Started once this exit is handled: the process does not take a
+        // new start from inside its own exit handler.
+        bootSaving = true
+        Qt.callLater(function() { bootSaving = false; root.saveBootDesign(names[0], text) })
+        return
+      }
       root.refreshBootPreviews()
       root.rescanUserDesigns()
-      root.logEvent("boot-design-saved=" + exitCode + " " + String(bootSaveOut.text || "").trim())
     }
   }
 

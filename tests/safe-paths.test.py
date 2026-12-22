@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import os
 from pathlib import Path
@@ -136,9 +137,31 @@ class SafePathsTests(unittest.TestCase):
         self.assertEqual(self.run_helper("drop", self.home / "gone", "x")[0], 0)
         self.assertFalse((self.home / "gone").exists())
 
+    # A boot layout's lock design twin is replaced or removed only while it is
+    # the file that was checked; a file written since is left alone (exit 3).
+    def test_a_conditional_write_or_removal_leaves_a_changed_file_alone(self):
+        d = self.home / "d"
+        d.mkdir()
+        (d / "mine.qml").write_bytes(b"MINE")
+        checked = "sha256:" + "0" * 64
+        for args in (("put", d, "mine.qml", "0644", "absent"), ("put", d, "mine.qml", "0644", checked),
+                     ("drop", d, "mine.qml", checked)):
+            with self.subTest(args=args):
+                code, err = self.run_helper(*args)
+                self.assertEqual(code, 3, err)
+                self.assertEqual((d / "mine.qml").read_bytes(), b"MINE")
+        self.assertEqual([p.name for p in d.iterdir()], ["mine.qml"])
+        self.assertEqual(self.run_helper("put", d, "mine.qml", "0644", "sha256:" + hashlib.sha256(b"MINE").hexdigest())[0], 0)
+        self.assertEqual((d / "mine.qml").read_bytes(), b"PAYLOAD")
+        self.assertEqual(self.run_helper("put", d, "new.qml", "0644", "absent")[0], 0)
+        self.assertEqual((d / "new.qml").read_bytes(), b"PAYLOAD")
+        self.assertEqual(self.run_helper("drop", d, "new.qml", "sha256:" + hashlib.sha256(b"PAYLOAD").hexdigest())[0], 0)
+        self.assertFalse((d / "new.qml").exists())
+        self.refused("bad expectation: sha256:xyz", "put", d, "x", "0644", "sha256:xyz")
+
     def test_usage_and_mode_errors(self):
         for args in ((), ("dir",), ("dir", "a", "b"), ("put", "a", "b"), ("drop", "a"),
-                     ("drop", "a", "b", "c"), ("copy", "a", "b")):
+                     ("drop", "a", "b", "c", "d"), ("copy", "a", "b")):
             with self.subTest(args=args):
                 self.refused("usage: safe-paths.py", *args)
         for mode in ("9", "17777"):

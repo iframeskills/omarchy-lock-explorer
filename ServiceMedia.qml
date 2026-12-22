@@ -341,16 +341,15 @@ fi
 stem="${base%.*}"
 name=$(printf %s "$stem" | tr -cd "[:alnum:]_-")
 [[ -n "$name" ]] || name=Clip
-target="$dir/$name.qml"; n=2
-while [[ -e "$target" ]] || design_name_taken "$(basename "$target" .qml)"; do target="$dir/$name$n.qml"; n=$((n+1)); done
 q=\'"\'
-{
+design() {
   echo "// Clip design: $base holds its first frame while locked and plays"
   echo "// through as the unlock. The video lives in ~/.config/omarchy/lock-videos."
   echo "$imp"
   echo ""
   echo "ClipDesign { clipName: $q$base$q }"
-} | put_file "$dir" "$(basename "$target")"
+}
+target="$dir/$(claim_file "$dir" "$name" "" .qml design).qml"
 printf "%s\\t%s\\n" "$target" "$base"
 '
 
