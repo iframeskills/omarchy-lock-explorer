@@ -50,18 +50,17 @@ Item {
 set -e; source "$0"
 src="$1"; dir="$2"; base="$3"; imp="$4"; name="$5"
 safe_dir "$dir"
-target="$dir/$base.qml"; n=2
-while [[ -e "$target" ]]; do target="$dir/$base$n.qml"; n=$((n+1)); done
-{
+copy() {
   if [[ $name == new ]]; then echo "// New design. Edit it in the explorer (E) or with:"; else echo "// Customized copy of the $name design. Edit it here or with:"; fi
-  echo "//   omarchy-shell lock editDesign my-$(basename "$target" .qml | tr "[:upper:]" "[:lower:]")"
+  echo "//   omarchy-shell lock editDesign my-$(printf %s "$1" | tr "[:upper:]" "[:lower:]")"
   awk -v imp="$imp" \'
     /^import / { last = NR }
     { lines[NR] = $0 }
     END { for (i = 1; i <= NR; i++) { print lines[i]; if (i == last && imp != "") print imp } }
   \' "$src"
-} | put_file "$dir" "$(basename "$target")"
-echo "$target"
+}
+made=$(claim_file "$dir" "$base" "" .qml copy)
+echo "$dir/$made.qml"
 '
 
   Process {
@@ -94,10 +93,9 @@ echo "$target"
 set -e; source "$0"
 dir="$1"; content="$2"
 safe_dir "$dir"
-target="$dir/MyLayout.qml"; n=2
-while [[ -e $target ]]; do target="$dir/MyLayout$n.qml"; n=$((n+1)); done
-printf %s "$content" | put_file "$dir" "$(basename "$target")"
-echo "$target"
+layout() { printf %s "$content"; }
+made=$(claim_file "$dir" MyLayout "" .qml layout)
+echo "$dir/$made.qml"
 '
 
   Process {

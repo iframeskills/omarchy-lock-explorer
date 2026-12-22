@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import os
 from pathlib import Path
@@ -136,9 +137,141 @@ class SafePathsTests(unittest.TestCase):
         self.assertEqual(self.run_helper("drop", self.home / "gone", "x")[0], 0)
         self.assertFalse((self.home / "gone").exists())
 
+    # A boot layout's lock design twin is replaced or removed only while it is
+    # the file that was checked; a file written since is left alone (exit 3).
+    def test_a_conditional_write_or_removal_leaves_a_changed_file_alone(self):
+        d = self.home / "d"
+        d.mkdir()
+        (d / "mine.qml").write_bytes(b"MINE")
+        checked = "sha256:" + "0" * 64
+        for args in (("put", d, "mine.qml", "0644", "absent"), ("put", d, "mine.qml", "0644", checked),
+                     ("drop", d, "mine.qml", checked)):
+            with self.subTest(args=args):
+                code, err = self.run_helper(*args)
+                self.assertEqual(code, 3, err)
+                self.assertEqual((d / "mine.qml").read_bytes(), b"MINE")
+        self.assertEqual([p.name for p in d.iterdir()], ["mine.qml"])
+        self.assertEqual(self.run_helper("put", d, "mine.qml", "0644", "sha256:" + hashlib.sha256(b"MINE").hexdigest())[0], 0)
+        self.assertEqual((d / "mine.qml").read_bytes(), b"PAYLOAD")
+        self.assertEqual(self.run_helper("put", d, "new.qml", "0644", "absent")[0], 0)
+        self.assertEqual((d / "new.qml").read_bytes(), b"PAYLOAD")
+        self.assertEqual(self.run_helper("drop", d, "new.qml", "sha256:" + hashlib.sha256(b"PAYLOAD").hexdigest())[0], 0)
+        self.assertFalse((d / "new.qml").exists())
+        self.refused("bad expectation: sha256:xyz", "put", d, "x", "0644", "sha256:xyz")
+
+    # The checked file is moved aside before its bytes are checked, so an editor
+    # saving the name meanwhile writes a new file, which is kept; changed bytes
+    # moved aside go back, or stay beside the newer file as NAME.kept-1. Only a
+    # removal of the checked file still succeeds (exit 0); the rest exit 3.
+    def test_a_file_saved_while_the_checked_one_is_aside_is_kept(self):
+        d = self.home / "d"
+        d.mkdir()
+        twin = "sha256:" + hashlib.sha256(b"TWIN").hexdigest()
+        real_holds = safe_paths.holds
+        cases = [
+            ("put, an editor saves meanwhile", b"TWIN", True, lambda: safe_paths.put(str(d), "x.qml", 0o644, twin),
+             3, {"x.qml": b"EDITOR"}),
+            ("drop, an editor saves meanwhile", b"TWIN", True, lambda: safe_paths.drop(str(d), "x.qml", twin),
+             0, {"x.qml": b"EDITOR"}),
+            ("put, the file had changed", b"MINE", False, lambda: safe_paths.put(str(d), "x.qml", 0o644, twin),
+             3, {"x.qml": b"MINE"}),
+            ("drop, the file had changed", b"MINE", False, lambda: safe_paths.drop(str(d), "x.qml", twin),
+             3, {"x.qml": b"MINE"}),
+            ("put, changed and an editor saves meanwhile", b"MINE", True,
+             lambda: safe_paths.put(str(d), "x.qml", 0o644, twin), 3, {"x.qml": b"EDITOR", "x.qml.kept-1": b"MINE"}),
+            ("put, unchanged", b"TWIN", False, lambda: safe_paths.put(str(d), "x.qml", 0o644, twin),
+             0, {"x.qml": b"NEW TWIN"}),
+        ]
+        for name, start, editor, act, code, left in cases:
+            with self.subTest(name):
+                for f in d.iterdir():
+                    f.unlink()
+                (d / "x.qml").write_bytes(start)
+
+                def check(dir_fd, aside, expect):
+                    if editor:
+                        (d / "x.qml").write_bytes(b"EDITOR")
+                    return real_holds(dir_fd, aside, expect)
+
+                stdin = mock.Mock(buffer=__import__("io").BytesIO(b"NEW TWIN"))
+                with mock.patch.dict(os.environ, HOME=str(self.home)), mock.patch.object(safe_paths, "holds", check), \
+                        mock.patch("sys.stdin", stdin), mock.patch("sys.stderr"):
+                    try:
+                        act()
+                        status = 0
+                    except SystemExit as stop:
+                        status = stop.code
+                self.assertEqual(status, code)
+                self.assertEqual({f.name: f.read_bytes() for f in d.iterdir()}, left)
+
+    # A step that fails after the file moved aside gives it back under its
+    # name, or stops naming where it is; it is never left hidden and unnamed.
+    def test_a_file_set_aside_is_given_back_when_a_later_step_fails(self):
+        d = self.home / "d"
+        d.mkdir()
+        twin = "sha256:" + hashlib.sha256(b"TWIN").hexdigest()
+        real_link, real_unlink = os.link, os.unlink
+
+        def unreadable(dir_fd, aside, expect):
+            raise PermissionError(13, "Permission denied")
+
+        def link_fails(target):
+            def link(src, dst, **kw):
+                if dst == target:
+                    raise PermissionError(13, "Permission denied")
+                return real_link(src, dst, **kw)
+            return link
+
+        def unlink_aside_fails(path, **kw):
+            if path.endswith(".aside"):
+                raise PermissionError(13, "Permission denied")
+            return real_unlink(path, **kw)
+
+        cases = [
+            ("the check cannot read it", b"TWIN", {"holds": unreadable},
+             lambda: safe_paths.put(str(d), "x.qml", 0o644, twin), 3, {"x.qml": b"TWIN"}),
+            ("the new file cannot be linked in", b"TWIN", {"link": link_fails("x.qml")},
+             lambda: safe_paths.put(str(d), "x.qml", 0o644, twin), 1, None),
+            ("the removal cannot unlink it", b"TWIN", {"unlink": unlink_aside_fails},
+             lambda: safe_paths.drop(str(d), "x.qml", twin), 1, {"x.qml": b"TWIN"}),
+            ("it cannot be put back", b"MINE", {"link": link_fails("x.qml")},
+             lambda: safe_paths.put(str(d), "x.qml", 0o644, twin), 1, None),
+        ]
+        for name, start, patches, act, code, left in cases:
+            with self.subTest(name):
+                for f in d.iterdir():
+                    f.unlink()
+                (d / "x.qml").write_bytes(start)
+                stdin = mock.Mock(buffer=__import__("io").BytesIO(b"NEW TWIN"))
+                err = __import__("io").StringIO()
+                with mock.patch.dict(os.environ, HOME=str(self.home)), mock.patch("sys.stdin", stdin), \
+                        mock.patch("sys.stderr", err), \
+                        mock.patch.object(safe_paths, "holds", patches.get("holds", safe_paths.holds)), \
+                        mock.patch.object(safe_paths.os, "link", patches.get("link", os.link)), \
+                        mock.patch.object(safe_paths.os, "unlink", patches.get("unlink", os.unlink)):
+                    try:
+                        act()
+                        status = 0
+                    except SystemExit as stop:
+                        status = stop.code
+                self.assertEqual(status, code, err.getvalue())
+                files = {f.name: f.read_bytes() for f in d.iterdir()}
+                if left is not None and "unlink" in patches:
+                    # No unlink works here, so a second name of the same
+                    # file stays beside it.
+                    self.assertEqual({k: files.get(k) for k in left}, left)
+                elif left is not None:
+                    self.assertEqual(files, left)
+                else:
+                    # Linking under the name failed, so the bytes stay at the
+                    # private name, which the error names.
+                    (aside, data), = files.items()
+                    self.assertEqual(data, start)
+                    self.assertIn("kept as " + aside, err.getvalue())
+
     def test_usage_and_mode_errors(self):
         for args in ((), ("dir",), ("dir", "a", "b"), ("put", "a", "b"), ("drop", "a"),
-                     ("drop", "a", "b", "c"), ("copy", "a", "b")):
+                     ("drop", "a", "b", "c", "d"), ("copy", "a", "b")):
             with self.subTest(args=args):
                 self.refused("usage: safe-paths.py", *args)
         for mode in ("9", "17777"):

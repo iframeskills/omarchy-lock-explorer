@@ -64,8 +64,10 @@ render() {
   return "$status"
 }
 
-render_lock_twin() {
-  bash "$here/custom/genlock.sh" "$@" >/dev/null 2>&1 || true
+# Only the twin's picture: writing the twin itself is left to an explicit
+# save of the layout, so a refresh never touches a design in lock-designs.
+render_lock_preview() {
+  bash "$here/custom/genlock.sh" preview "$@" >/dev/null 2>&1 || true
 }
 
 if [[ ! -f $outdir/stock-$theme.png && -f $stock/logo.png ]]; then
@@ -103,16 +105,25 @@ for conf in "$HOME"/.config/omarchy/boot-designs/*.conf; do
   if [[ ! -f $out || $out -ot $conf ]]; then
     background render "custom-$name-$theme.png" "$here/custom/generate.sh" "$conf" "custom:$name"
   fi
-  # The matching lock screen QML + its preview from the same layout.
+  # The picture of the matching lock screen, from the same layout.
   lock_out="$outdir/custom-$name-lock-$theme.png"
   if [[ ! -f $lock_out || $lock_out -ot $conf ]]; then
-    background render_lock_twin "$conf" "$name" "$lock_out"
+    background render_lock_preview "$conf" "$name" "$lock_out"
   fi
 done
 
 while (( running > 0 )); do
   wait -n || failed=1
   running=$((running - 1))
+done
+# A layout removed while this pass drew it leaves its pictures behind; the
+# pass the removal asks for next takes them away. A name may itself end in
+# -lock, so a picture stays while either reading of it has a layout.
+layouts="$HOME/.config/omarchy/boot-designs"
+for pic in "$outdir"/custom-*-"$theme".png; do
+  [[ -f $pic ]] || continue
+  name=${pic##*/custom-}; name=${name%-"$theme".png}
+  [[ -f $layouts/$name.conf || ( $name == *-lock && -f $layouts/${name%-lock}.conf ) ]] || rm -f -- "$pic"
 done
 (( failed == 0 )) || exit 1
 echo done

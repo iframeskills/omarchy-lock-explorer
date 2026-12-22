@@ -1,28 +1,52 @@
 #!/bin/bash
-# The lock screen half of a unified custom layout: reads the same layout.conf
-# the boot screen uses and emits a matching Quickshell lock design QML into
-# ~/.config/omarchy/lock-designs/, plus a preview PNG for the editor. So one
-# layout gives you a lock screen and a boot screen that look the same.
+# The lock screen half of a unified custom layout: the same layout.conf that
+# the boot screen uses also gives a matching Quickshell lock design, its twin,
+# in ~/.config/omarchy/lock-designs/<name>.qml, and a preview PNG of it.
 #
-# Usage: genlock.sh <layout.conf> <name> [preview-out.png]
+# Usage:
+#   genlock.sh preview <layout.conf> <name> <preview.png>
+#       renders the preview PNG only and writes nothing in lock-designs
+#   genlock.sh save <name>
+#       saves the layout read from stdin as boot-designs/<name>.conf, then
+#       writes its twin; previews.sh draws the new picture
+#   genlock.sh create <template.conf>
+#       saves the template under a name that neither folder uses yet, writes
+#       its twin and prints the name; when a design takes the twin's name
+#       first, the layout is taken back and the next name is tried
+#   genlock.sh remove <name>
+#       deletes boot-designs/<name>.conf and its twin
+#
+# Boot layouts and lock designs share one set of names, so a lock design with
+# a layout's name may be the user's own. save and remove replace or delete it
+# only when it is an unchanged twin: its first line carries the sha256 of the
+# rest of the file, or, for a twin written before that line existed, it is
+# byte for byte what the layout it came from gives. Anything else is kept,
+# as is a missing twin whose design id another lock design already has, and a
+# design that cannot be read. The write or removal itself is conditional on
+# the bytes that were checked (put_new, put_same, drop_same), so a design
+# written in between is kept too.
 set -euo pipefail
+here="$(dirname "$(realpath "$0")")"
 # shellcheck source=plymouth/common.sh
-source "$(dirname "$(realpath "$0")")/../common.sh"
+source "$here/../common.sh"
 # shellcheck source=extras/safe-paths.sh
-source "$(dirname "$(realpath "$0")")/../../extras/safe-paths.sh"
+source "$here/../../extras/safe-paths.sh"
 
-conf="${1:?usage: genlock.sh <layout.conf> <name> [preview-out.png]}"
-name="${2:?missing name}"
+usage() { echo "usage: genlock.sh preview <layout.conf> <name> <preview.png> | save <name> | create <template.conf> | remove <name>" >&2; exit 2; }
 # The name becomes a file name and sits in a QML comment.
-[[ $name =~ ^[A-Za-z0-9_-]{1,64}$ ]] || { echo "Refusing layout name: $name" >&2; exit 1; }
-preview_out="${3:-}"
-[[ -f $conf ]] || { echo "No such layout: $conf" >&2; exit 1; }
+check_name() { [[ $1 =~ ^[A-Za-z0-9_-]{1,64}$ ]] || { echo "Refusing layout name: $1" >&2; exit 1; }; }
 
-# Every key through layout_val (common.sh): the values are written into the
-# QML below, which the shell then loads as a lock design.
+boot_dir="$HOME/.config/omarchy/boot-designs"
+lock_dir="$HOME/.config/omarchy/lock-designs"
+twin_mark='// lock-explorer twin of boot-designs/'
+
+# read_layout <layout.conf>: every key through layout_val (common.sh), into
+# the globals that twin_body and render_preview read. The values are written
+# into the QML, which the shell then loads as a lock design.
+read_layout() {
+local conf=$1
 layout_load "$conf"
 val() { layout_val "$conf" "$1" "$2"; }
-
 background=$(val background theme)
 logo=$(val logo none)
 title=$(val title "")
@@ -56,13 +80,13 @@ case "$background" in
   '#'*)       bg_block="Rectangle { anchors.fill: parent; color: \"$background\" }" ;;
   *)          bg_block='Wallpaper { anchors.fill: parent; lock: lock; blur: 0.9; dim: 0.25 }' ;;
 esac
+}
 
-# ------------------------------------------------ QML
-out_dir="$HOME/.config/omarchy/lock-designs"
-safe_dir "$out_dir"
-qml="$out_dir/$name.qml"
-
-{
+# twin_body <name>: the twin's QML from the layout read last, as versions
+# before the marked first line wrote the whole file. Its text must not change:
+# a twin from such a version is recognised by being exactly this.
+twin_body() {
+local name=$1
 cat <<EOF
 import QtQuick
 import qs.Commons
@@ -157,13 +181,62 @@ EOF
 fi
 
 echo "}"
-} | put_file "$out_dir" "$name.qml"
+}
 
-echo "$qml"
+# twin_file <name>: the twin as written now, a marked first line and the body.
+twin_file() {
+  local body sum
+  body=$(twin_body "$1"; echo x); body=${body%x}
+  sum=$(printf '%s' "$body" | sha256sum); sum=${sum%% *}
+  printf '%s%s.conf sha256:%s\n%s' "$twin_mark" "$1" "$sum" "$body"
+}
 
-# ------------------------------------------------ preview PNG (720x405)
-[[ -z $preview_out ]] && exit 0
+# twin_state <name> [layout.conf]: "absent" when lock-designs/<name>.qml is
+# missing, "sha256:<hex>" of its bytes when it is an unchanged twin of
+# boot-designs/<name>.conf, and nothing when it is anything else. layout.conf
+# is the layout an older unmarked twin would have come from.
+twin_state() {
+  local file="$lock_dir/$1.qml" first sum whole
+  [[ -e $file || -L $file ]] || { echo absent; return; }
+  [[ -f $file && ! -L $file && -r $file ]] || return 0
+  whole=$(sha256sum < "$file") || return 0; whole=${whole%% *}
+  IFS= read -r first < "$file" || true
+  if [[ $first == "$twin_mark$1.conf sha256:"* ]]; then
+    sum=$(tail -n +2 -- "$file" | sha256sum)
+    [[ ${first##* sha256:} == "${sum%% *}" ]] && echo "sha256:$whole"
+    return 0
+  fi
+  [[ -n ${2:-} && -f $2 ]] || return 0
+  read_layout "$2"
+  if cmp -s -- "$file" <(twin_body "$1"); then echo "sha256:$whole"; fi
+}
 
+# publish <name> <state>: write the twin of the layout read last over what
+# twin_state found, unless that changed since. Prints what happened, and
+# returns 3 when the design there was kept; any other failure is the write's.
+publish() {
+  local rc=0
+  safe_dir "$lock_dir"
+  case $2 in
+    absent) names_locked publish_new "$1" || rc=$? ;;
+    sha256:*) twin_file "$1" | put_same "$lock_dir" "$1.qml" "${2#sha256:}" || rc=$? ;;
+    *) rc=3 ;;
+  esac
+  case $rc in
+    0) echo "twin written" ;;
+    3) echo "twin kept: lock-designs/$1.qml is not an unchanged twin"; return 3 ;;
+    *) return "$rc" ;;
+  esac
+}
+# A new twin takes a name the way claim_file does, under the same lock.
+publish_new() {
+  design_id_owned "$1" && return 3
+  twin_file "$1" | put_new "$lock_dir" "$1.qml"
+}
+
+# render_preview <preview.png>: the preview of the layout read last (720x405).
+render_preview() {
+local preview_out=$1
 bg_t=$(theme_color background); fg_t=$(theme_color foreground)
 family=$(mono_font_family); font_file=$(fc-match -f '%{file}' "$family")
 tc=$(theme_color foreground)
@@ -193,3 +266,54 @@ trap 'rm -f -- "$pv_tmp"' EXIT
 args+=( "${fast_png[@]}" "$pv_tmp" )
 "${args[@]}"
 put_file "$(dirname "$preview_out")" "$(basename "$preview_out")" < "$pv_tmp"
+}
+
+cmd=${1:-}; (( $# )) && shift
+case "$cmd" in
+  preview)
+    (( $# == 3 )) || usage
+    check_name "$2"
+    [[ -f $1 ]] || { echo "No such layout: $1" >&2; exit 1; }
+    read_layout "$1"
+    render_preview "$3"
+    ;;
+  save)
+    (( $# == 1 )) || usage
+    check_name "$1"
+    conf="$boot_dir/$1.conf"
+    safe_dir "$boot_dir"
+    state=$(twin_state "$1" "$conf")
+    put_file "$boot_dir" "$1.conf"
+    read_layout "$conf"
+    publish "$1" "$state" || (( $? == 3 ))
+    ;;
+  create)
+    (( $# == 1 )) || usage
+    [[ -f $1 ]] || { echo "No such layout: $1" >&2; exit 1; }
+    safe_dir "$boot_dir"
+    template=$1
+    copy_template() { cat -- "$template"; }
+    sum=$(sha256sum < "$template"); sum=${sum%% *}
+    while :; do
+      name=$(claim_file "$boot_dir" my-boot - .conf copy_template)
+      read_layout "$boot_dir/$name.conf"
+      rc=0; publish "$name" absent >&2 || rc=$?
+      (( rc == 3 )) || break
+      # A design took the twin's name after the layout took its own. The
+      # layout goes, unless it was changed meanwhile, and its name stays
+      # taken either way, so the next claim moves on.
+      ( drop_same "$boot_dir" "$name.conf" "$sum" ) || true
+    done
+    (( rc == 0 )) || exit "$rc"
+    echo "$name"
+    ;;
+  remove)
+    (( $# == 1 )) || usage
+    check_name "$1"
+    state=$(twin_state "$1" "$boot_dir/$1.conf")
+    # The layout goes even when its twin could not be removed.
+    [[ $state != sha256:* ]] || ( drop_same "$lock_dir" "$1.qml" "${state#sha256:}" ) || true
+    rm -f -- "$boot_dir/$1.conf"
+    ;;
+  *) usage ;;
+esac
