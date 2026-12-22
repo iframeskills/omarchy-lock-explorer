@@ -111,7 +111,7 @@ describe("the code editor", { concurrency: true, skip: quickshellSkip }, () => {
       seen.unsaved = e.dirty && saved("One").indexOf("//x") === -1
       key(Qt.Key_S, Qt.ControlModifier)
     } },
-    { ready: function() { return says("Saved ") && quiet() }, then: function() {
+    { ready: function() { return says("Saved ") && Count.of("first") >= 2 && quiet() }, then: function() {
       seen.saved = [Count.of("first"), lockService.designsRevision, saved("One") === code.text, code.text.indexOf("//x"), e.dirty]
       file("One").setText(saved("One").replace('"first"', '"outside"'))
     } },

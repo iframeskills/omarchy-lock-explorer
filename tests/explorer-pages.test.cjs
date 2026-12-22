@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { describe, test } = require("node:test");
-const { offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { offscreenExplorer, quickshellSkip, runProbe, stepLimitMs, themedCommons } = require("./quickshell-probe.cjs");
 
 const refuse = "#!/bin/sh\nexit 1\n";
 
@@ -14,7 +14,7 @@ Item {
   id: top
   property var seen: ({})
   property var queue: []
-  property int tries: 0
+  property double stepAt: Date.now()
   readonly property var layout: ({ id: "user:layout", path: layoutFile.path, designer: true })
   Explorer { id: ex }
   TestEvent { id: input }
@@ -47,8 +47,8 @@ Item {
     interval: 10; repeat: true
     onTriggered: {
       var step = top.queue[0]
-      if (step.until && !step.until() && ++top.tries < 500) return
-      top.tries = 0
+      if (step.until && !step.until() && Date.now() - top.stepAt < ${stepLimitMs}) return
+      top.stepAt = Date.now()
       top.queue.shift()
       stop()
       step.run()
