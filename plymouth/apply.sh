@@ -81,10 +81,27 @@ case $target in
   *) [[ $target =~ ^[a-z0-9][a-z0-9-]{0,31}$ && -f $here/$target/generate.sh ]] ;;
 esac || { echo "Refusing boot screen target: $target" >&2; exit 1; }
 
-if [[ $target != stock ]]; then
-  staging=$(mktemp -d)
-  trap 'rm -rf "$staging"' EXIT
+state_dir="$HOME/.local/state/omarchy"
+state_file="$state_dir/lock-explorer-boot"
+
+if [[ $mode == apply && $target == stock ]]; then
+  stock_dir="${OMARCHY_PATH:-$HOME/.local/share/omarchy}/default/plymouth"
+  if [[ ! -f $stock_dir/omarchy.plymouth ]]; then
+    echo "Cannot find the stock Omarchy plymouth theme at $stock_dir" >&2
+    exit 1
+  fi
+  stock_tar=$(pack_theme "$stock_dir")
+  trap 'rm -f "$stock_tar"' EXIT
+  pkexec bash "$here/install-root.sh" stock < "$stock_tar"
+  mkdir -p "$state_dir"
+  echo stock > "$state_file"
+  rm -f "$state_dir/lock-explorer-boot-preview.png"
+  echo "Restored the stock boot screen."
+  exit 0
 fi
+
+staging=$(mktemp -d)
+trap 'rm -rf "$staging"' EXIT
 
 case $target in
   video:*)
@@ -125,33 +142,12 @@ case $target in
     bash "$here/custom/generate.sh" "$staging" "$tmpconf" "$target"
     rm -f "$tmpconf"
     ;;
-  stock)
-    stock_dir="${OMARCHY_PATH:-$HOME/.local/share/omarchy}/default/plymouth"
-    if [[ ! -f $stock_dir/omarchy.plymouth ]]; then
-      echo "Cannot find the stock Omarchy plymouth theme at $stock_dir" >&2
-      exit 1
-    fi
-    ;;
   *) bash "$here/$target/generate.sh" "$staging" ;;
 esac
 
 if [[ $mode != apply ]]; then
   trap - EXIT
   echo "$staging"
-  exit 0
-fi
-
-state_dir="$HOME/.local/state/omarchy"
-state_file="$state_dir/lock-explorer-boot"
-
-if [[ $target == stock ]]; then
-  stock_tar=$(pack_theme "$stock_dir")
-  trap 'rm -f "$stock_tar"' EXIT
-  pkexec bash "$here/install-root.sh" stock < "$stock_tar"
-  mkdir -p "$state_dir"
-  echo stock > "$state_file"
-  rm -f "$state_dir/lock-explorer-boot-preview.png"
-  echo "Restored the stock boot screen."
   exit 0
 fi
 
