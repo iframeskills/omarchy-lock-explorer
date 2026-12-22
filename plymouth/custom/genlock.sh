@@ -263,8 +263,8 @@ case "$cmd" in
     twin_free "$1" "$conf" && ours=1
     put_file "$boot_dir" "$1.conf"
     read_layout "$conf"
-    if (( ours )); then publish "$1"; echo "twin written: $lock_dir/$1.qml"
-    else echo "twin kept: $lock_dir/$1.qml is not an unchanged twin"; fi
+    if (( ours )); then publish "$1"; echo "twin written"
+    else echo "twin kept: lock-designs/$1.qml is not an unchanged twin"; fi
     [[ -z ${2:-} ]] || render_preview "$2"
     ;;
   create)
@@ -282,7 +282,7 @@ case "$cmd" in
     (( $# == 1 )) || usage
     check_name "$1"
     if twin_free "$1" "$boot_dir/$1.conf"; then drop_file "$lock_dir" "$1.qml"; fi
-    drop_file "$boot_dir" "$1.conf"
+    rm -f -- "$boot_dir/$1.conf"
     ;;
   *) usage ;;
 esac
