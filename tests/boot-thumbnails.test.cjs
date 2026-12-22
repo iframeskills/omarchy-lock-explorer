@@ -40,11 +40,11 @@ for (const name of ["awk", "head", "od", "tr", "cut", "sed"]) {
 }
 write(at("counted/python3"), `#!${bash}\nexec ${realTool("python3")} "$@"\n`, 0o755);
 
-function runCounted(script, args) {
+function runCounted(script, args, input = "") {
   const log = at(`${path.basename(script)}-text-tools.log`);
   fs.writeFileSync(log, "");
   const run = spawnSync(bash, [path.join(root, "plymouth/custom", script), ...args], {
-    encoding: "utf8",
+    input, encoding: "utf8",
     env: { PATH: `${at("counted")}:${at("bin")}:${process.env.PATH}`, LANG: "C.UTF-8", HOME: at("home"), USER: "sam", TOOL_LOG: at("counted.log"), TEXT_TOOL_LOG: log, PREVIEW_ONLY: "1" },
   });
   assert.equal(run.status, 0, run.stderr);
@@ -105,9 +105,9 @@ describe("a custom layout", () => {
   });
 
   test("is read once for its lock design, not once for each key", () => {
-    const { stdout, textTools } = runCounted("genlock.sh", [at("text.conf"), "text"]);
+    const { textTools } = runCounted("genlock.sh", ["save", "text"], fs.readFileSync(at("text.conf")));
     assert.deepEqual(textTools, ["sed", "sed"]);
-    const qml = fs.readFileSync(stdout, "utf8");
+    const qml = fs.readFileSync(at("home/.config/omarchy/lock-designs/text.qml"), "utf8");
     assert.match(qml, /text: "Desk desk"\n\s+color: "#12ab9f"/);
     assert.match(qml, /text: "Hi sam"/);
     assert.match(qml, /lock\.height \* 20 \/ 100/);

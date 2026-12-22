@@ -11,8 +11,9 @@ Item {
 
   // Delete a boot card of the user's own: a video from
   // ~/.config/omarchy/lock-videos (video:<file>) or a custom boot layout
-  // (custom:<name>, taking its generated lock design along). Videos still
-  // used as the Motion video or the unlock clip are left alone.
+  // (custom:<name>, taking its lock design twin along only while it is an
+  // unchanged twin, see genlock.sh). Videos still used as the Motion video or
+  // the unlock clip are left alone.
   function deleteBootItem(id) {
     var v = String(id || "")
     if (v.indexOf("video:") !== 0 && v.indexOf("custom:") !== 0) return false
@@ -24,9 +25,9 @@ Item {
     }
     if (root.bootSetting === v) root.setBoot("stock")
     deleteBootItemProc.command = ["bash", "-c", root.deleteBootItemScript, "delboot",
-      v, root.home + "/.config/omarchy/lock-videos", root.home + "/.config/omarchy/boot-designs",
-      root.home + "/.config/omarchy/lock-designs",
-      root.home + "/.local/state/omarchy/lock-explorer-boot-previews"]
+      v, root.home + "/.config/omarchy/lock-videos",
+      root.home + "/.local/state/omarchy/lock-explorer-boot-previews",
+      root.pluginDir + "/plymouth/custom/genlock.sh"]
     deleteBootItemProc.running = true
     root.logEvent("delete-boot=" + v)
     return true
@@ -34,7 +35,7 @@ Item {
 
   readonly property string deleteBootItemScript: '
 set -e
-id="$1"; videos="$2"; bootdir="$3"; lockdir="$4"; previews="$5"
+id="$1"; videos="$2"; previews="$3"; genlock="$4"
 # The caller checks the name too; a separator or a dot-dot never gets here.
 case "${id#*:}" in */* | .* | *..* | "") exit 1 ;; esac
 case "$id" in
@@ -45,8 +46,7 @@ case "$id" in
     ;;
   custom:*)
     n="${id#custom:}"
-    rm -f -- "$bootdir/$n.conf"
-    rm -f -- "$lockdir/$n.qml"
+    bash "$genlock" remove "$n"
     rm -f -- "$previews/custom-$n-"*.png
     ;;
 esac
@@ -364,44 +364,39 @@ esac
   }
 
   property string bootSaveName: ""
+  // The layout, its lock design twin and the twin's picture in one go; the
+  // twin is only replaced while it is unchanged (genlock.sh save).
   function saveBootDesign(name, content) {
     if (!root.layoutNameValid(name)) return false
     var text = String(content || "")
     if (text.length > 65536) return false
     root.bootSaveName = String(name)
-    bootSaveProc.command = ["bash", "-c",
-      'source "$1" && d="$HOME/.config/omarchy/boot-designs" && safe_dir "$d" && printf %s "$2" | put_file "$d" "$3.conf"',
-      "--", root.safePathsLib, text, root.bootSaveName]
+    var previews = root.stateHome + "/omarchy/lock-explorer-boot-previews"
+    bootSaveProc.command = ["bash", "-c", 'printf %s "$2" | bash "$1" save "$3" "$4"',
+      "--", root.pluginDir + "/plymouth/custom/genlock.sh", text, root.bootSaveName,
+      previews + "/custom-" + root.bootSaveName + "-lock-" + root.bootCurrentTheme + ".png"]
     bootSaveProc.running = true
     return true
   }
 
   Process {
     id: bootSaveProc
-    onExited: function(exitCode) {
-      // Generate the matching lock screen QML + its preview from the same
-      // layout, so the pair stays in sync.
-      var previews = root.stateHome + "/omarchy/lock-explorer-boot-previews"
-      lockGenProc.command = ["bash", "-c",
-        'mkdir -p "$3" && bash "$1" "$HOME/.config/omarchy/boot-designs/$2.conf" "$2" "$3/custom-$2-lock-$4.png"',
-        "--", root.pluginDir + "/plymouth/custom/genlock.sh", root.bootSaveName, previews, root.bootCurrentTheme]
-      lockGenProc.running = true
+    stdout: StdioCollector {
+      id: bootSaveOut
+      waitForEnd: true
     }
-  }
-
-  Process {
-    id: lockGenProc
     onExited: function(exitCode) {
       root.refreshBootPreviews()
       root.rescanUserDesigns()
-      root.logEvent("boot-design-saved")
+      root.logEvent("boot-design-saved=" + exitCode + " " + String(bootSaveOut.text || "").trim())
     }
   }
 
+  // A new layout takes a name that neither boot-designs nor lock-designs
+  // uses, so its twin never lands on a design of the user's.
   function createBootDesign() {
-    bootCreateProc.command = ["bash", "-c",
-      'source "$2" || exit 1; dir="$HOME/.config/omarchy/boot-designs"; safe_dir "$dir"; n="my-boot"; i=2; while [ -e "$dir/$n.conf" ] || [ -L "$dir/$n.conf" ]; do n="my-boot-$i"; i=$((i+1)); done; put_file "$dir" "$n.conf" < "$1" && echo "$n"',
-      "--", root.pluginDir + "/plymouth/custom/template.conf", root.safePathsLib]
+    bootCreateProc.command = ["bash", root.pluginDir + "/plymouth/custom/genlock.sh", "create",
+      root.pluginDir + "/plymouth/custom/template.conf"]
     bootCreateProc.running = true
   }
 
@@ -414,6 +409,7 @@ esac
         var n = String(bootCreateOut.text || "").trim()
         if (n.length > 0) {
           root.refreshBootLists()
+          root.rescanUserDesigns()
           root.loadBootDesign(n)
         }
       }

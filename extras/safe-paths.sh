@@ -51,3 +51,11 @@ put_file() {
 drop_file() {
   _safe_paths drop "$1" "$2" || true
 }
+
+# design_name_taken NAME: NAME is in use as a lock design or as a boot layout.
+# A boot layout publishes its lock design twin under its own name, so the two
+# folders share one set of names, and a new design takes a name free in both.
+design_name_taken() {
+  local lock="$HOME/.config/omarchy/lock-designs/$1.qml" boot="$HOME/.config/omarchy/boot-designs/$1.conf"
+  [[ -e $lock || -L $lock || -e $boot || -L $boot ]]
+}

@@ -51,7 +51,7 @@ set -e; source "$0"
 src="$1"; dir="$2"; base="$3"; imp="$4"; name="$5"
 safe_dir "$dir"
 target="$dir/$base.qml"; n=2
-while [[ -e "$target" ]]; do target="$dir/$base$n.qml"; n=$((n+1)); done
+while [[ -e "$target" ]] || design_name_taken "$(basename "$target" .qml)"; do target="$dir/$base$n.qml"; n=$((n+1)); done
 {
   if [[ $name == new ]]; then echo "// New design. Edit it in the explorer (E) or with:"; else echo "// Customized copy of the $name design. Edit it here or with:"; fi
   echo "//   omarchy-shell lock editDesign my-$(basename "$target" .qml | tr "[:upper:]" "[:lower:]")"
@@ -95,7 +95,7 @@ set -e; source "$0"
 dir="$1"; content="$2"
 safe_dir "$dir"
 target="$dir/MyLayout.qml"; n=2
-while [[ -e $target ]]; do target="$dir/MyLayout$n.qml"; n=$((n+1)); done
+while [[ -e $target ]] || design_name_taken "$(basename "$target" .qml)"; do target="$dir/MyLayout$n.qml"; n=$((n+1)); done
 printf %s "$content" | put_file "$dir" "$(basename "$target")"
 echo "$target"
 '

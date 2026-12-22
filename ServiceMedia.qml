@@ -342,7 +342,7 @@ stem="${base%.*}"
 name=$(printf %s "$stem" | tr -cd "[:alnum:]_-")
 [[ -n "$name" ]] || name=Clip
 target="$dir/$name.qml"; n=2
-while [[ -e "$target" ]]; do target="$dir/$name$n.qml"; n=$((n+1)); done
+while [[ -e "$target" ]] || design_name_taken "$(basename "$target" .qml)"; do target="$dir/$name$n.qml"; n=$((n+1)); done
 q=\'"\'
 {
   echo "// Clip design: $base holds its first frame while locked and plays"

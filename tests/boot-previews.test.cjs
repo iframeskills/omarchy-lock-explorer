@@ -40,7 +40,7 @@ function setUp(name) {
   for (const id of ["terminal", "theme"]) write(at("app/plymouth", id, "generate.sh"), generator(id));
   write(at("app/plymouth/custom/generate.sh"), generator("$3"));
   write(at("app/plymouth/cliptwin.sh"), generator("$2 $3"));
-  write(at("app/plymouth/custom/genlock.sh"), generator("lock:$2", "$3"));
+  write(at("app/plymouth/custom/genlock.sh"), generator("lock:$3", "$4"));
   for (const tool of ["basename", "dirname", "find", "head", "mktemp", "python3", "realpath", "rm"]) {
     const real = spawnSync(bash, ["-c", `type -P ${tool}`]).stdout.toString().trim();
     write(at("bin", tool), `#!${bash}\necho ${tool} >> "$TOOL_LOG"\nexec ${real} "$@"\n`, 0o755);
