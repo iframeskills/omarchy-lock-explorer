@@ -5,6 +5,11 @@ const os = require("node:os");
 const path = require("node:path");
 
 const root = path.join(__dirname, "..");
+// How long a probe step waits for its condition before the probe reports it
+// stuck. A loaded machine takes seconds to read a design or build a page, so
+// the limit is wall-clock time, not a count of timer ticks, and stays below
+// the 30 s limit on the whole quickshell run so a stuck step still reports.
+const stepLimitMs = 20000;
 const quickshellSkip = spawnSync("quickshell", ["--version"]).status === 0 ? false : "quickshell is not installed";
 
 function copyPlugin(dir, edits = []) {
@@ -173,4 +178,4 @@ function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, files 
   });
 }
 
-module.exports = { copyPlugin, desktopCommands, offscreenExplorer, offscreenService, offscreenWindow, quickshellSkip, runProbe, standInSessionLock, themedCommons };
+module.exports = { copyPlugin, desktopCommands, offscreenExplorer, offscreenService, offscreenWindow, quickshellSkip, runProbe, standInSessionLock, stepLimitMs, themedCommons };

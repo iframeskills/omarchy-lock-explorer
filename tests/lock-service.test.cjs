@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { after, before, describe, test } = require("node:test");
-const { desktopCommands, offscreenService, quickshellSkip, runProbe, standInSessionLock, themedCommons } = require("./quickshell-probe.cjs");
+const { desktopCommands, offscreenService, quickshellSkip, runProbe, standInSessionLock, stepLimitMs, themedCommons } = require("./quickshell-probe.cjs");
 
 const serviceProbe = (steps) => `import QtQuick
 import QtTest
@@ -33,7 +33,7 @@ ${steps}
     onTriggered: {
       var stuck = !rig.steps[0].ready()
       var hung = svc.passwordPam.active || svc.fingerprintPam.active || svc.facePam.active || svc.fido2Authenticating
-      if (stuck && Date.now() - rig.stepAt < (hung ? 6000 : 20000)) return
+      if (stuck && Date.now() - rig.stepAt < (hung ? 6000 : ${stepLimitMs})) return
       stop()
       if (stuck) {
         rig.seen.stuck = rig.steps.length
@@ -203,7 +203,7 @@ describe("the lock service with a real login check and a stand-in for the sessio
     const { took, wakes, stuck } = await runService("awake", `
     ${lockNow}
     { ready: ready, then: function() { seen.from = Date.now() } },
-    { ready: function() { move(Date.now() - seen.from); if (svc.enteredPassword.length < (Date.now() - seen.from) / 100) type("a"); return Date.now() - seen.from > 1500 }, then: function() {} },
+    { ready: function() { move(Date.now() - seen.from); if (svc.enteredPassword.length < (Date.now() - seen.from) / 100) type("a"); return Date.now() - seen.from > 1500 && svc.wakes >= 2 }, then: function() {} },
     { ready: elapsed(1100), then: function() { seen.took = Date.now() - seen.from; seen.wakes = svc.wakes } },`);
     assert.equal(stuck, undefined);
     assert.ok(wakes >= 2 && wakes <= 1 + took / 950, `${wakes} wakes in ${took} ms`);

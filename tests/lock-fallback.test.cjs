@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { after, before, describe, test } = require("node:test");
 const { loadLibrary } = require("./js-library.cjs");
-const { quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { quickshellSkip, runProbe, stepLimitMs, themedCommons } = require("./quickshell-probe.cjs");
 
 const root = path.join(__dirname, "..");
 const refuse = "#!/bin/sh\nexit 1\n";
@@ -26,7 +26,7 @@ Item {
   property var host: lock.item
   property var submitted: []
   property var seen: ({})
-  property int tries: 0
+  property double stepAt: Date.now()
   TestEvent { id: input }
   function type(text) { for (var i = 0; i < text.length; i++) input.keyClickChar(text[i], Qt.NoModifier, -1) }
   function enter() { input.keyClick(Qt.Key_Return, Qt.NoModifier, -1) }
@@ -61,13 +61,14 @@ ${steps}
     interval: 5; repeat: true; running: true
     onTriggered: {
       var stuck = !rig.steps[0].ready()
-      if (stuck && ++rig.tries < 1000) return
+      if (stuck && Date.now() - rig.stepAt < ${stepLimitMs}) return
       stop()
       if (stuck) {
         rig.seen.stuck = rig.steps.length
         rig.steps = []
       } else {
         rig.steps.shift().then()
+        rig.stepAt = Date.now()
       }
       if (rig.steps.length > 0) { start(); return }
       rig.seen.submitted = rig.submitted
