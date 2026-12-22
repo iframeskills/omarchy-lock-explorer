@@ -26,9 +26,20 @@ Usage, called from safe-paths.sh -- not a public interface:
 
 EXPECT makes the write or the removal conditional on what is at NAME when it
 happens: "absent" for nothing at all, or "sha256:<hex>" for a plain file with
-exactly those bytes. When it does not hold, nothing changes and the exit
-status is 3, so a caller that checked a file earlier never replaces or removes
-one that someone wrote since.
+exactly those bytes. When it does not hold, the file at NAME stays and the
+exit status is 3, so a caller that checked a file earlier never replaces or
+removes one that someone wrote since.
+
+A sha256 expectation cannot be checked and acted on in one system call: a
+check of NAME followed by a rename over it or an unlink of it leaves a window
+in which an editor can save a new file there, which the rename or unlink
+would then destroy. So the file is first renamed aside to a private name,
+which takes it away from anyone writing NAME, and only the bytes moved aside
+are checked. An editor saving meanwhile creates a new NAME, which the new
+file is then linked beside and never over. Bytes that turn out changed go
+back to NAME, or, when a newer file took NAME meanwhile, stay as NAME.kept-N.
+What this cannot see is a program that opened the file before it moved and
+writes into it after its bytes were checked.
 """
 
 import errno
@@ -75,6 +86,34 @@ def holds(dir_fd, name, expect):
         if not stat.S_ISREG(os.fstat(current.fileno()).st_mode):
             return False
         return "sha256:" + hashlib.sha256(current.read()).hexdigest() == expect
+
+
+def displace(dir_fd, name, expect, shown):
+    """Rename NAME aside and return the private name it now has, when the
+    bytes moved are what EXPECT says. Otherwise put them back, or keep them
+    as NAME.kept-N when a newer file took NAME meanwhile, and exit with
+    NOT_AS_EXPECTED."""
+    aside = ".%s.%s.aside" % (name, os.urandom(6).hex())
+    try:
+        os.rename(name, aside, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except FileNotFoundError:
+        not_as_expected(shown, expect)
+    if holds(dir_fd, aside, expect):
+        return aside
+    kept = name
+    for n in range(1, 1000):
+        try:
+            os.link(aside, kept, src_dir_fd=dir_fd, dst_dir_fd=dir_fd,
+                    follow_symlinks=False)
+        except FileExistsError:
+            kept = "%s.kept-%d" % (name, n)
+            continue
+        os.unlink(aside, dir_fd=dir_fd)
+        if kept != name:
+            sys.stderr.write("safe-paths: %s changed and a newer file took its "
+                             "name; the changed one is kept as %s\n" % (shown, kept))
+        break
+    not_as_expected(shown, expect)
 
 
 def not_as_expected(shown, expect):
@@ -235,10 +274,20 @@ def put(target_dir, name, mode, expect=None):
                 os.unlink(tmp_name, dir_fd=dir_fd)
                 tmp_name = None
                 return
-            if expect is not None and not holds(dir_fd, name, expect):
+            if expect is None:
+                os.rename(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+                tmp_name = None
+                return
+            aside = displace(dir_fd, name, expect, shown)
+            try:
+                os.link(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd,
+                        follow_symlinks=False)
+            except FileExistsError:
+                # A newer file took NAME after the checked one moved aside;
+                # the checked one was what the caller may replace anyway.
+                os.unlink(aside, dir_fd=dir_fd)
                 not_as_expected(shown, expect)
-            os.rename(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
-            tmp_name = None
+            os.unlink(aside, dir_fd=dir_fd)
     finally:
         if tmp_name is not None:
             try:
@@ -277,16 +326,22 @@ def drop(target_dir, name, expect=None):
     except SystemExit:
         return
     try:
-        st = os.lstat(name, dir_fd=dir_fd)
+        try:
+            st = os.lstat(name, dir_fd=dir_fd)
+        except FileNotFoundError:
+            if expect is not None:
+                not_as_expected(target_dir.rstrip("/") + "/" + name, expect)
+            return
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
             if expect is not None:
                 not_as_expected(target_dir.rstrip("/") + "/" + name, expect)
             return
-        if expect is not None and not holds(dir_fd, name, expect):
-            not_as_expected(target_dir.rstrip("/") + "/" + name, expect)
+        if expect is not None:
+            name = displace(dir_fd, name, expect, target_dir.rstrip("/") + "/" + name)
         os.unlink(name, dir_fd=dir_fd)
-    except OSError:
-        pass
+    except OSError as exc:
+        if expect is not None:
+            fail("cannot remove %s/%s (%s)" % (target_dir.rstrip("/"), name, exc.strerror))
     finally:
         os.close(dir_fd)
 

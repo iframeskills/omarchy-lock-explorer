@@ -24,18 +24,38 @@ Item {
         || (root.stingPath.length >= tail.length && root.stingPath.lastIndexOf(tail) === root.stingPath.length - tail.length)) return false
     }
     if (root.bootSetting === v) root.setBoot("stock")
-    deleteBootItemProc.command = ["bash", "-c", root.deleteBootItemScript, "delboot",
-      v, root.home + "/.config/omarchy/lock-videos",
-      root.home + "/.local/state/omarchy/lock-explorer-boot-previews",
-      root.pluginDir + "/plymouth/custom/genlock.sh"]
-    deleteBootItemProc.running = true
     root.logEvent("delete-boot=" + v)
+    if (v.indexOf("custom:") === 0) {
+      // A save still waiting would write the layout back after it is gone,
+      // and one running now must finish before the removal starts.
+      var name = v.substring(7)
+      if (bootSavesPending.hasOwnProperty(name)) {
+        var pending = Object.assign({}, bootSavesPending)
+        delete pending[name]
+        bootSavesPending = pending
+      }
+      if (bootSaving) {
+        bootDeletesPending = bootDeletesPending.concat([v])
+        return true
+      }
+    }
+    startBootDeletes([v])
     return true
+  }
+  // Removals of custom layouts that wait for the save running now.
+  property var bootDeletesPending: []
+  function startBootDeletes(ids) {
+    deleteBootItemProc.command = ["bash", "-c", root.deleteBootItemScript, "delboot",
+      root.home + "/.config/omarchy/lock-videos",
+      root.home + "/.local/state/omarchy/lock-explorer-boot-previews",
+      root.pluginDir + "/plymouth/custom/genlock.sh"].concat(ids)
+    deleteBootItemProc.running = true
   }
 
   readonly property string deleteBootItemScript: '
 set -e
-id="$1"; videos="$2"; previews="$3"; genlock="$4"
+videos="$1"; previews="$2"; genlock="$3"; shift 3
+for id in "$@"; do
 # The caller checks the name too; a separator or a dot-dot never gets here.
 case "${id#*:}" in */* | .* | *..* | "") exit 1 ;; esac
 case "$id" in
@@ -50,6 +70,7 @@ case "$id" in
     rm -f -- "$previews/custom-$n-"*.png
     ;;
 esac
+done
 '
 
   Process {
@@ -397,8 +418,13 @@ esac
       waitForEnd: true
     }
     onExited: function(exitCode) {
-      root.logEvent("boot-design-saved=" + exitCode + " " + String(bootSaveOut.text || "").trim())
+      root.logEvent("boot-design-saved=" + exitCode + " " + root.bootSaveName + " " + String(bootSaveOut.text || "").trim())
       bootSaving = false
+      if (bootDeletesPending.length > 0) {
+        var deletes = bootDeletesPending
+        bootDeletesPending = []
+        Qt.callLater(function() { startBootDeletes(deletes) })
+      }
       var names = Object.keys(bootSavesPending)
       if (names.length > 0) {
         var pending = Object.assign({}, bootSavesPending)

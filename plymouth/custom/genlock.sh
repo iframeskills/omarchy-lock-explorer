@@ -11,7 +11,8 @@
 #       writes its twin; previews.sh draws the new picture
 #   genlock.sh create <template.conf>
 #       saves the template under a name that neither folder uses yet, writes
-#       its twin and prints the name
+#       its twin and prints the name; when a design takes the twin's name
+#       first, the layout is taken back and the next name is tried
 #   genlock.sh remove <name>
 #       deletes boot-designs/<name>.conf and its twin
 #
@@ -19,9 +20,11 @@
 # a layout's name may be the user's own. save and remove replace or delete it
 # only when it is an unchanged twin: its first line carries the sha256 of the
 # rest of the file, or, for a twin written before that line existed, it is
-# byte for byte what the layout it came from gives. Anything else is kept. The
-# write or removal itself is conditional on the bytes that were checked
-# (put_new, put_same, drop_same), so a design written in between is kept too.
+# byte for byte what the layout it came from gives. Anything else is kept,
+# as is a missing twin whose design id another lock design already has, and a
+# design that cannot be read. The write or removal itself is conditional on
+# the bytes that were checked (put_new, put_same, drop_same), so a design
+# written in between is kept too.
 set -euo pipefail
 here="$(dirname "$(realpath "$0")")"
 # shellcheck source=plymouth/common.sh
@@ -195,8 +198,8 @@ twin_file() {
 twin_state() {
   local file="$lock_dir/$1.qml" first sum whole
   [[ -e $file || -L $file ]] || { echo absent; return; }
-  [[ -f $file && ! -L $file ]] || return 0
-  whole=$(sha256sum < "$file"); whole=${whole%% *}
+  [[ -f $file && ! -L $file && -r $file ]] || return 0
+  whole=$(sha256sum < "$file") || return 0; whole=${whole%% *}
   IFS= read -r first < "$file" || true
   if [[ $first == "$twin_mark$1.conf sha256:"* ]]; then
     sum=$(tail -n +2 -- "$file" | sha256sum)
@@ -209,17 +212,26 @@ twin_state() {
 }
 
 # publish <name> <state>: write the twin of the layout read last over what
-# twin_state found, unless that changed since. Prints what happened.
+# twin_state found, unless that changed since. Prints what happened, and
+# returns 3 when the design there was kept; any other failure is the write's.
 publish() {
   local rc=0
   safe_dir "$lock_dir"
   case $2 in
-    absent) twin_file "$1" | put_new "$lock_dir" "$1.qml" || rc=$? ;;
+    absent) names_locked publish_new "$1" || rc=$? ;;
     sha256:*) twin_file "$1" | put_same "$lock_dir" "$1.qml" "${2#sha256:}" || rc=$? ;;
     *) rc=3 ;;
   esac
-  if (( rc == 0 )); then echo "twin written"
-  else echo "twin kept: lock-designs/$1.qml is not an unchanged twin"; fi
+  case $rc in
+    0) echo "twin written" ;;
+    3) echo "twin kept: lock-designs/$1.qml is not an unchanged twin"; return 3 ;;
+    *) return "$rc" ;;
+  esac
+}
+# A new twin takes a name the way claim_file does, under the same lock.
+publish_new() {
+  design_id_owned "$1" && return 3
+  twin_file "$1" | put_new "$lock_dir" "$1.qml"
 }
 
 # render_preview <preview.png>: the preview of the layout read last (720x405).
@@ -273,7 +285,7 @@ case "$cmd" in
     state=$(twin_state "$1" "$conf")
     put_file "$boot_dir" "$1.conf"
     read_layout "$conf"
-    publish "$1" "$state"
+    publish "$1" "$state" || (( $? == 3 ))
     ;;
   create)
     (( $# == 1 )) || usage
@@ -281,16 +293,26 @@ case "$cmd" in
     safe_dir "$boot_dir"
     template=$1
     copy_template() { cat -- "$template"; }
-    name=$(claim_file "$boot_dir" my-boot - .conf copy_template)
-    read_layout "$boot_dir/$name.conf"
-    publish "$name" absent >&2
+    sum=$(sha256sum < "$template"); sum=${sum%% *}
+    while :; do
+      name=$(claim_file "$boot_dir" my-boot - .conf copy_template)
+      read_layout "$boot_dir/$name.conf"
+      rc=0; publish "$name" absent >&2 || rc=$?
+      (( rc == 3 )) || break
+      # A design took the twin's name after the layout took its own. The
+      # layout goes, unless it was changed meanwhile, and its name stays
+      # taken either way, so the next claim moves on.
+      ( drop_same "$boot_dir" "$name.conf" "$sum" ) || true
+    done
+    (( rc == 0 )) || exit "$rc"
     echo "$name"
     ;;
   remove)
     (( $# == 1 )) || usage
     check_name "$1"
     state=$(twin_state "$1" "$boot_dir/$1.conf")
-    [[ $state != sha256:* ]] || drop_same "$lock_dir" "$1.qml" "${state#sha256:}" || true
+    # The layout goes even when its twin could not be removed.
+    [[ $state != sha256:* ]] || ( drop_same "$lock_dir" "$1.qml" "${state#sha256:}" ) || true
     rm -f -- "$boot_dir/$1.conf"
     ;;
   *) usage ;;

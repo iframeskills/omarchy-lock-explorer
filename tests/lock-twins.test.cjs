@@ -53,6 +53,7 @@ function setUp() {
   write(path.join(dir, "bin/python3"), `#!${bash}
 if [[ -n \${MEANWHILE_FILE:-} && $2 == "$MEANWHILE_ACTION" && $4 == "$MEANWHILE_NAME" && ! -e $MEANWHILE_FILE.done ]]; then
   : > "$MEANWHILE_FILE.done"; printf %s "$MEANWHILE_TEXT" > "$MEANWHILE_FILE"
+  [[ -z \${MEANWHILE_RUN:-} ]] || "$MEANWHILE_RUN"
 fi
 exec ${python} "$@"
 `, 0o755);
@@ -62,13 +63,13 @@ exec ${python} "$@"
   write(path.join(home, ".config/omarchy/boot-designs/desk.conf"), layout);
   const designs = path.join(home, ".config/omarchy/lock-designs");
   const layouts = path.join(home, ".config/omarchy/boot-designs");
-  const run = (args, { input = "", meanwhile, script = "plymouth/custom/genlock.sh" } = {}) => {
-    const hook = meanwhile ? { MEANWHILE_ACTION: meanwhile.action, MEANWHILE_NAME: meanwhile.name, MEANWHILE_FILE: meanwhile.file, MEANWHILE_TEXT: meanwhile.text } : {};
+  const run = (args, { input = "", meanwhile, script = "plymouth/custom/genlock.sh", status = 0 } = {}) => {
+    const hook = meanwhile ? { MEANWHILE_ACTION: meanwhile.action, MEANWHILE_NAME: meanwhile.name, MEANWHILE_FILE: meanwhile.file, MEANWHILE_TEXT: meanwhile.text, MEANWHILE_RUN: meanwhile.run ?? "" } : {};
     const result = spawnSync(bash, script.startsWith("-c") ? args : [path.join(app, script), ...args], {
       input, encoding: "utf8", timeout: 15000,
       env: { PATH: `${path.join(dir, "bin")}:${process.env.PATH}`, LANG: "C.UTF-8", HOME: home, USER: "sam", TMPDIR: dir, ...hook },
     });
-    assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
+    assert.equal(result.status, status, `${args.join(" ")}: ${result.stderr}`);
     if (meanwhile) assert.ok(fs.existsSync(`${meanwhile.file}.done`), `nothing ran ${meanwhile.action} ${meanwhile.name}`);
     return result.stdout;
   };
@@ -182,12 +183,34 @@ describe("a design written while a save or a removal runs", () => {
     assert.equal(fs.readFileSync(path.join(p.layouts, "my-boot-2.conf"), "utf8"), template);
   });
 
-  test("a lock design written under the new layout's name meanwhile is kept", () => {
+  test("a lock design written under the new layout's name meanwhile is kept, and the new layout and its twin take the next name", () => {
     const p = setUp();
     const mine = path.join(p.designs, "my-boot.qml");
-    assert.equal(p.run(["create", path.join(root, "plymouth/custom/template.conf")], { meanwhile: { action: "put", name: "my-boot.qml", file: mine, text: handWritten } }).trim(), "my-boot");
+    assert.equal(p.run(["create", path.join(root, "plymouth/custom/template.conf")], { meanwhile: { action: "put", name: "my-boot.qml", file: mine, text: handWritten } }).trim(), "my-boot-2");
     assert.equal(fs.readFileSync(mine, "utf8"), handWritten);
-    assert.equal(fs.readFileSync(path.join(p.layouts, "my-boot.conf"), "utf8"), template);
+    assert.equal(fs.existsSync(path.join(p.layouts, "my-boot.conf")), false, "the first layout was left without its twin");
+    assert.equal(fs.readFileSync(path.join(p.layouts, "my-boot-2.conf"), "utf8"), template);
+    assert.match(fs.readFileSync(path.join(p.designs, "my-boot-2.qml"), "utf8"), /^\/\/ lock-explorer twin of boot-designs\/my-boot-2\.conf sha256:/);
+  });
+
+  test("two writers picking a name at once never give two files one design id", () => {
+    const p = setUp();
+    write(path.join(p.dir, "mylayout.mp4"), "clip");
+    const clip = qmlScript("ServiceMedia.qml", "clipDesignScript");
+    const clipArgs = [path.join(p.app, "extras/safe-paths.sh"), path.join(p.dir, "mylayout.mp4"), path.join(p.home, ".config/omarchy/lock-videos"), p.designs, 'import "../designs"'];
+    // Run by the first writer's write: while it holds the name, the second
+    // must wait, so it is given three seconds and then stopped.
+    const second = path.join(p.dir, "second");
+    const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+    write(`${second}.sh`, clip);
+    write(second, `#!${bash}\ntimeout 3 ${bash} -c "$(cat ${quote(second + ".sh")})" ${clipArgs.map(quote).join(" ")} >/dev/null 2>&1; echo $? > ${quote(second + ".status")}\n`, 0o755);
+    const designer = qmlScript("ServiceDesignFiles.qml", "designerCreateScript");
+    p.run(["-c", designer, path.join(p.app, "extras/safe-paths.sh"), p.designs, "// designer:1:{}\nimport QtQuick\nItem {}\n"],
+      { script: "-c", meanwhile: { action: "put", name: "MyLayout.qml", file: path.join(p.dir, "unused"), text: "", run: second } });
+    assert.equal(fs.readFileSync(`${second}.status`, "utf8").trim(), "124", "the second writer did not wait for the first one's name");
+    assert.deepEqual(fs.readdirSync(p.designs).filter((f) => f.endsWith(".qml")), ["MyLayout.qml"]);
+    p.run(["-c", clip, ...clipArgs], { script: "-c" });
+    assert.deepEqual(fs.readdirSync(p.designs).filter((f) => f.endsWith(".qml")).sort(), ["MyLayout.qml", "mylayout2.qml"]);
   });
 
   // The three lock design writers are bash bodies inside QML strings.
@@ -213,6 +236,38 @@ describe("a design written while a save or a removal runs", () => {
       assert.equal(fs.existsSync(path.join(p.designs, `${first}.qml`)), false);
     });
   }
+});
+
+describe("a lock design beside a layout", () => {
+  test("under another file name with the layout's design id gets no twin beside it", () => {
+    const p = setUp();
+    write(path.join(p.designs, "Desk.qml"), handWritten);
+    saveTwin(p, "desk", movedLayout);
+    assert.equal(fs.readFileSync(p.conf, "utf8"), movedLayout);
+    assert.deepEqual(fs.readdirSync(p.designs), ["Desk.qml"]);
+    assert.equal(fs.readFileSync(path.join(p.designs, "Desk.qml"), "utf8"), handWritten);
+  });
+
+  test("that cannot be read is kept, and the layout is still saved and removed", () => {
+    const p = setUp();
+    write(p.twin, handWritten, 0o000);
+    saveTwin(p, "desk", movedLayout);
+    assert.equal(fs.readFileSync(p.conf, "utf8"), movedLayout);
+    p.run(["remove", "desk"]);
+    assert.equal(fs.existsSync(p.conf), false);
+    fs.chmodSync(p.twin, 0o644);
+    assert.equal(fs.readFileSync(p.twin, "utf8"), handWritten);
+  });
+
+  test("a twin that cannot be written fails the save instead of reporting a kept design", () => {
+    const p = setUp();
+    fs.mkdirSync(p.designs, { mode: 0o755 });
+    fs.chmodSync(p.designs, 0o555);
+    const out = p.run(["save", "desk"], { input: movedLayout, status: 1 });
+    fs.chmodSync(p.designs, 0o755);
+    assert.doesNotMatch(out, /twin (kept|written)/);
+    assert.equal(fs.existsSync(p.twin), false);
+  });
 });
 
 describe("a new boot layout", () => {
@@ -378,5 +433,20 @@ describe("the service", { skip: quickshellSkip, concurrency: true }, () => {
     assert.equal(seen.clip, "my-tour2");
     assert.ok(seen.snaps.created.some((line) => line.startsWith("lock-designs/my-boot-3.qml ")), "the new layout has no twin");
     for (const line of mine) assert.ok(seen.snaps.created.includes(line), `${line} changed`);
+  });
+
+  test("removes a layout only after its running save, and drops its queued save", async () => {
+    const seen = await runService(`
+    { ready: function() { return s && s.bootCustomDesigns.length === 2 }, then: function() {
+        s.saveBootDesign("desk", ${JSON.stringify(movedLayout)}); s.saveBootDesign("office", ${JSON.stringify(movedLayout)})
+        s.deleteBootItem("custom:office"); s.deleteBootItem("custom:desk") } },
+    { ready: function() { return s.bootCustomDesigns.length === 0 }, then: function() { s.saveBootDesign("spare", ${JSON.stringify(layout)}) } },
+    { ready: function() { return seen.events.some(function(e) { return e.indexOf("boot-design-saved=0 spare ") === 0 }) && !s.bootPreviewsRunning }, then: function() { snap("end") } },`, {
+      ".config/omarchy/boot-designs/desk.conf": layout,
+      ".config/omarchy/boot-designs/office.conf": layout,
+    });
+    assert.equal(seen.stuck, undefined, JSON.stringify(seen));
+    assert.deepEqual(seen.events.filter((e) => e.startsWith("boot-design-saved=")).map((e) => e.split(" ")[1]), ["desk", "spare"]);
+    assert.deepEqual(seen.snaps.end.filter((line) => !line.endsWith(".png")).map((line) => line.split(" ")[0]), ["boot-designs/spare.conf", "lock-designs/spare.qml"]);
   });
 });

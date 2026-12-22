@@ -85,25 +85,62 @@ drop_same() {
 # each run of other characters one dash). A boot layout publishes its lock
 # design twin under its own name, so the two folders share one set of names.
 design_name_taken() {
-  local _dn_designs="$HOME/.config/omarchy/lock-designs" _dn_layouts="$HOME/.config/omarchy/boot-designs" _dn_names=() _dn_f
-  for _dn_f in "$_dn_designs"/*.qml "$_dn_layouts"/*.conf; do
-    [[ -e $_dn_f || -L $_dn_f ]] || continue
-    _dn_f=${_dn_f##*/}; _dn_names+=("${_dn_f%.*}")
-  done
-  (( ${#_dn_names[@]} )) || return 1
-  printf '%s\n' "${_dn_names[@]}" | _design_ids | grep -qxF -- "$(printf '%s\n' "$1" | _design_ids)"
+  _id_in "$1" "" "$HOME/.config/omarchy/lock-designs" .qml ||
+    _id_in "$1" "" "$HOME/.config/omarchy/boot-designs" .conf
 }
-_design_ids() { LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]\n' '-'; }
+
+# design_id_owned NAME: a lock design under another file name gives NAME's
+# design id, so a twin written as NAME.qml would be a second design with it.
+design_id_owned() {
+  _id_in "$1" "$1" "$HOME/.config/omarchy/lock-designs" .qml
+}
+
+# _id_in NAME SKIP DIR SUFFIX: a DIR/<other><SUFFIX>, other than SKIP, has
+# NAME's design id. Plain bash, so a save forks nothing for it.
+_id_in() {
+  local _ii_id _ii_f
+  _ii_id=$(_design_id "$1")
+  for _ii_f in "$3"/*"$4"; do
+    [[ -e $_ii_f || -L $_ii_f ]] || continue
+    _ii_f=${_ii_f##*/}; _ii_f=${_ii_f%"$4"}
+    [[ $_ii_f != "$2" && $(_design_id "$_ii_f") == "$_ii_id" ]] && return 0
+  done
+  return 1
+}
+# Byte-wise, as the C locale reads a name: a letter outside ASCII is one or
+# more dashes, squeezed to one like any other run.
+_design_id() {
+  local LC_ALL=C _di_s=$1
+  _di_s=${_di_s,,}; _di_s=${_di_s//[^a-z0-9]/-}
+  while [[ $_di_s == *--* ]]; do _di_s=${_di_s//--/-}; done
+  printf '%s\n' "$_di_s"
+}
+
+# names_locked COMMAND...: runs COMMAND while holding the lock every writer in
+# this plugin takes to pick a new design name, so two of them never settle on
+# two file names with one design id. The lock is on the lock-designs folder
+# itself, which every such writer reaches.
+names_locked() {
+  local _nl_fd _nl_rc=0
+  safe_dir "$HOME/.config/omarchy/lock-designs"
+  exec {_nl_fd}<"$HOME/.config/omarchy/lock-designs"
+  flock "$_nl_fd" || fail "could not lock the design names"
+  "$@" || _nl_rc=$?
+  exec {_nl_fd}<&-
+  return "$_nl_rc"
+}
 
 # claim_file DIR BASE SEP SUFFIX WRITER: writes a new file DIR/<name><SUFFIX>
 # under the first of BASE, BASE<SEP>2, BASE<SEP>3... that design_name_taken
-# does not refuse, with what WRITER <name> prints. A file that appears under
-# the name meanwhile is never replaced; the next name is tried. Prints the name.
+# does not refuse, with what WRITER <name> prints, holding names_locked. A
+# file that appears under the name meanwhile is never replaced; the next name
+# is tried. Prints the name.
 # The locals here carry a prefix: bash scoping is dynamic, so WRITER sees them
 # and a plain name such as base would hide the caller's own variable. The
 # linter, following this file from its callers, also takes a plain local for
 # one of theirs.
-claim_file() {
+claim_file() { names_locked _claim_file "$@"; }
+_claim_file() {
   local _cf_name=$2 _cf_n=1 _cf_rc
   while :; do
     if ! design_name_taken "$_cf_name"; then

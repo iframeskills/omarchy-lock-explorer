@@ -159,6 +159,51 @@ class SafePathsTests(unittest.TestCase):
         self.assertFalse((d / "new.qml").exists())
         self.refused("bad expectation: sha256:xyz", "put", d, "x", "0644", "sha256:xyz")
 
+    # The checked file is moved aside before its bytes are checked, so an editor
+    # saving the name meanwhile writes a new file, which is kept; changed bytes
+    # moved aside go back, or stay beside the newer file as NAME.kept-1. Only a
+    # removal of the checked file still succeeds (exit 0); the rest exit 3.
+    def test_a_file_saved_while_the_checked_one_is_aside_is_kept(self):
+        d = self.home / "d"
+        d.mkdir()
+        twin = "sha256:" + hashlib.sha256(b"TWIN").hexdigest()
+        real_holds = safe_paths.holds
+        cases = [
+            ("put, an editor saves meanwhile", b"TWIN", True, lambda: safe_paths.put(str(d), "x.qml", 0o644, twin),
+             3, {"x.qml": b"EDITOR"}),
+            ("drop, an editor saves meanwhile", b"TWIN", True, lambda: safe_paths.drop(str(d), "x.qml", twin),
+             0, {"x.qml": b"EDITOR"}),
+            ("put, the file had changed", b"MINE", False, lambda: safe_paths.put(str(d), "x.qml", 0o644, twin),
+             3, {"x.qml": b"MINE"}),
+            ("drop, the file had changed", b"MINE", False, lambda: safe_paths.drop(str(d), "x.qml", twin),
+             3, {"x.qml": b"MINE"}),
+            ("put, changed and an editor saves meanwhile", b"MINE", True,
+             lambda: safe_paths.put(str(d), "x.qml", 0o644, twin), 3, {"x.qml": b"EDITOR", "x.qml.kept-1": b"MINE"}),
+            ("put, unchanged", b"TWIN", False, lambda: safe_paths.put(str(d), "x.qml", 0o644, twin),
+             0, {"x.qml": b"NEW TWIN"}),
+        ]
+        for name, start, editor, act, code, left in cases:
+            with self.subTest(name):
+                for f in d.iterdir():
+                    f.unlink()
+                (d / "x.qml").write_bytes(start)
+
+                def check(dir_fd, aside, expect):
+                    if editor:
+                        (d / "x.qml").write_bytes(b"EDITOR")
+                    return real_holds(dir_fd, aside, expect)
+
+                stdin = mock.Mock(buffer=__import__("io").BytesIO(b"NEW TWIN"))
+                with mock.patch.dict(os.environ, HOME=str(self.home)), mock.patch.object(safe_paths, "holds", check), \
+                        mock.patch("sys.stdin", stdin), mock.patch("sys.stderr"):
+                    try:
+                        act()
+                        status = 0
+                    except SystemExit as stop:
+                        status = stop.code
+                self.assertEqual(status, code)
+                self.assertEqual({f.name: f.read_bytes() for f in d.iterdir()}, left)
+
     def test_usage_and_mode_errors(self):
         for args in ((), ("dir",), ("dir", "a", "b"), ("put", "a", "b"), ("drop", "a"),
                      ("drop", "a", "b", "c", "d"), ("copy", "a", "b")):
