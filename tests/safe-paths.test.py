@@ -204,6 +204,71 @@ class SafePathsTests(unittest.TestCase):
                 self.assertEqual(status, code)
                 self.assertEqual({f.name: f.read_bytes() for f in d.iterdir()}, left)
 
+    # A step that fails after the file moved aside gives it back under its
+    # name, or stops naming where it is; it is never left hidden and unnamed.
+    def test_a_file_set_aside_is_given_back_when_a_later_step_fails(self):
+        d = self.home / "d"
+        d.mkdir()
+        twin = "sha256:" + hashlib.sha256(b"TWIN").hexdigest()
+        real_link, real_unlink = os.link, os.unlink
+
+        def unreadable(dir_fd, aside, expect):
+            raise PermissionError(13, "Permission denied")
+
+        def link_fails(target):
+            def link(src, dst, **kw):
+                if dst == target:
+                    raise PermissionError(13, "Permission denied")
+                return real_link(src, dst, **kw)
+            return link
+
+        def unlink_aside_fails(path, **kw):
+            if path.endswith(".aside"):
+                raise PermissionError(13, "Permission denied")
+            return real_unlink(path, **kw)
+
+        cases = [
+            ("the check cannot read it", b"TWIN", {"holds": unreadable},
+             lambda: safe_paths.put(str(d), "x.qml", 0o644, twin), 3, {"x.qml": b"TWIN"}),
+            ("the new file cannot be linked in", b"TWIN", {"link": link_fails("x.qml")},
+             lambda: safe_paths.put(str(d), "x.qml", 0o644, twin), 1, None),
+            ("the removal cannot unlink it", b"TWIN", {"unlink": unlink_aside_fails},
+             lambda: safe_paths.drop(str(d), "x.qml", twin), 1, {"x.qml": b"TWIN"}),
+            ("it cannot be put back", b"MINE", {"link": link_fails("x.qml")},
+             lambda: safe_paths.put(str(d), "x.qml", 0o644, twin), 1, None),
+        ]
+        for name, start, patches, act, code, left in cases:
+            with self.subTest(name):
+                for f in d.iterdir():
+                    f.unlink()
+                (d / "x.qml").write_bytes(start)
+                stdin = mock.Mock(buffer=__import__("io").BytesIO(b"NEW TWIN"))
+                err = __import__("io").StringIO()
+                with mock.patch.dict(os.environ, HOME=str(self.home)), mock.patch("sys.stdin", stdin), \
+                        mock.patch("sys.stderr", err), \
+                        mock.patch.object(safe_paths, "holds", patches.get("holds", safe_paths.holds)), \
+                        mock.patch.object(safe_paths.os, "link", patches.get("link", os.link)), \
+                        mock.patch.object(safe_paths.os, "unlink", patches.get("unlink", os.unlink)):
+                    try:
+                        act()
+                        status = 0
+                    except SystemExit as stop:
+                        status = stop.code
+                self.assertEqual(status, code, err.getvalue())
+                files = {f.name: f.read_bytes() for f in d.iterdir()}
+                if left is not None and "unlink" in patches:
+                    # No unlink works here, so a second name of the same
+                    # file stays beside it.
+                    self.assertEqual({k: files.get(k) for k in left}, left)
+                elif left is not None:
+                    self.assertEqual(files, left)
+                else:
+                    # Linking under the name failed, so the bytes stay at the
+                    # private name, which the error names.
+                    (aside, data), = files.items()
+                    self.assertEqual(data, start)
+                    self.assertIn("kept as " + aside, err.getvalue())
+
     def test_usage_and_mode_errors(self):
         for args in ((), ("dir",), ("dir", "a", "b"), ("put", "a", "b"), ("drop", "a"),
                      ("drop", "a", "b", "c", "d"), ("copy", "a", "b")):

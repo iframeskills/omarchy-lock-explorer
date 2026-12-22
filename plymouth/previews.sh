@@ -116,5 +116,14 @@ while (( running > 0 )); do
   wait -n || failed=1
   running=$((running - 1))
 done
+# A layout removed while this pass drew it leaves its pictures behind; the
+# pass the removal asks for next takes them away. A name may itself end in
+# -lock, so a picture stays while either reading of it has a layout.
+layouts="$HOME/.config/omarchy/boot-designs"
+for pic in "$outdir"/custom-*-"$theme".png; do
+  [[ -f $pic ]] || continue
+  name=${pic##*/custom-}; name=${name%-"$theme".png}
+  [[ -f $layouts/$name.conf || ( $name == *-lock && -f $layouts/${name%-lock}.conf ) ]] || rm -f -- "$pic"
+done
 (( failed == 0 )) || exit 1
 echo done

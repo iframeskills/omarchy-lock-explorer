@@ -435,18 +435,31 @@ describe("the service", { skip: quickshellSkip, concurrency: true }, () => {
     for (const line of mine) assert.ok(seen.snaps.created.includes(line), `${line} changed`);
   });
 
-  test("removes a layout only after its running save, and drops its queued save", async () => {
+  test("removes a layout only after its running save and earlier removals, drops its queued save, and keys saves by any valid name", async () => {
+    const savedNames = 'seen.events.filter(function(e) { return e.indexOf("boot-design-saved=") === 0 }).map(function(e) { return e.split(" ")[1] })';
     const seen = await runService(`
-    { ready: function() { return s && s.bootCustomDesigns.length === 2 }, then: function() {
+    { ready: function() { return s && s.bootCustomDesigns.length === 4 }, then: function() {
         s.saveBootDesign("desk", ${JSON.stringify(movedLayout)}); s.saveBootDesign("office", ${JSON.stringify(movedLayout)})
-        s.deleteBootItem("custom:office"); s.deleteBootItem("custom:desk") } },
-    { ready: function() { return s.bootCustomDesigns.length === 0 }, then: function() { s.saveBootDesign("spare", ${JSON.stringify(layout)}) } },
-    { ready: function() { return seen.events.some(function(e) { return e.indexOf("boot-design-saved=0 spare ") === 0 }) && !s.bootPreviewsRunning }, then: function() { snap("end") } },`, {
+        s.saveBootDesign("__proto__", ${JSON.stringify(layout)}); s.saveBootDesign("hasOwnProperty", ${JSON.stringify(layout)})
+        s.deleteBootItem("custom:office"); s.deleteBootItem("custom:hasOwnProperty"); s.deleteBootItem("custom:desk") } },
+    { ready: function() { return ${savedNames}.indexOf("__proto__") !== -1 && s.bootCustomDesigns.indexOf("desk") === -1 && s.bootCustomDesigns.indexOf("office") === -1 }, then: function() {
+        s.deleteBootItem("custom:extra"); s.deleteBootItem("custom:__proto__") } },
+    { ready: function() { return s.bootCustomDesigns.length === 1 }, then: function() { s.saveBootDesign("spare", ${JSON.stringify(layout)}) } },
+    { ready: function() { return ${savedNames}.indexOf("spare") !== -1 && !s.bootPreviewsRunning }, then: function() { s.refreshBootLists() } },
+    { ready: function() { return s.bootCustomDesigns.length === 2 && !s.bootPreviewsRunning }, then: function() {
+        seen.saves = ${savedNames}; snap("saved") } },
+    { ready: snapped, then: function() { s.deleteBootItem("custom:spare"); s.deleteBootItem("custom:extra2") } },
+    { ready: function() { return s.bootCustomDesigns.length === 0 && !s.bootPreviewsRunning }, then: function() { snap("end") } },`, {
       ".config/omarchy/boot-designs/desk.conf": layout,
       ".config/omarchy/boot-designs/office.conf": layout,
+      ".config/omarchy/boot-designs/extra.conf": layout,
+      ".config/omarchy/boot-designs/extra2.conf": layout,
     });
     assert.equal(seen.stuck, undefined, JSON.stringify(seen));
-    assert.deepEqual(seen.events.filter((e) => e.startsWith("boot-design-saved=")).map((e) => e.split(" ")[1]), ["desk", "spare"]);
-    assert.deepEqual(seen.snaps.end.filter((line) => !line.endsWith(".png")).map((line) => line.split(" ")[0]), ["boot-designs/spare.conf", "lock-designs/spare.qml"]);
+    assert.deepEqual(seen.saves, ["desk", "__proto__", "spare"]);
+    assert.deepEqual(seen.snaps.saved.filter((line) => !line.endsWith(".png")).map((line) => line.split(" ")[0]),
+      ["boot-designs/extra2.conf", "boot-designs/spare.conf", "lock-designs/spare.qml"]);
+    assert.deepEqual(seen.snaps.saved.filter((line) => line.endsWith(".png")), ["custom-extra2-lock-night.png", "custom-spare-lock-night.png"]);
+    assert.deepEqual(seen.snaps.end, [], JSON.stringify(seen.events));
   });
 });

@@ -98,8 +98,20 @@ def displace(dir_fd, name, expect, shown):
         os.rename(name, aside, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
     except FileNotFoundError:
         not_as_expected(shown, expect)
-    if holds(dir_fd, aside, expect):
+    try:
+        same = holds(dir_fd, aside, expect)
+    except OSError:
+        same = False
+    if same:
         return aside
+    put_back(dir_fd, aside, name, shown)
+    not_as_expected(shown, expect)
+
+
+def put_back(dir_fd, aside, name, shown):
+    """Give the file moved aside its name again, or NAME.kept-N when a newer
+    file took NAME meanwhile; never over a file. When that fails, stop and
+    say where it is, so it is never left behind unnamed."""
     kept = name
     for n in range(1, 1000):
         try:
@@ -108,12 +120,17 @@ def displace(dir_fd, name, expect, shown):
         except FileExistsError:
             kept = "%s.kept-%d" % (name, n)
             continue
-        os.unlink(aside, dir_fd=dir_fd)
+        except OSError:
+            break
+        try:
+            os.unlink(aside, dir_fd=dir_fd)
+        except OSError:
+            pass
         if kept != name:
-            sys.stderr.write("safe-paths: %s changed and a newer file took its "
-                             "name; the changed one is kept as %s\n" % (shown, kept))
-        break
-    not_as_expected(shown, expect)
+            sys.stderr.write("safe-paths: a newer file took the name of %s; "
+                             "the one set aside is kept as %s\n" % (shown, kept))
+        return
+    fail("could not put %s back; it is kept as %s" % (shown, aside))
 
 
 def not_as_expected(shown, expect):
@@ -287,6 +304,9 @@ def put(target_dir, name, mode, expect=None):
                 # the checked one was what the caller may replace anyway.
                 os.unlink(aside, dir_fd=dir_fd)
                 not_as_expected(shown, expect)
+            except OSError as exc:
+                put_back(dir_fd, aside, name, shown)
+                fail("could not write %s (%s)" % (shown, exc.strerror))
             os.unlink(aside, dir_fd=dir_fd)
     finally:
         if tmp_name is not None:
@@ -337,7 +357,14 @@ def drop(target_dir, name, expect=None):
                 not_as_expected(target_dir.rstrip("/") + "/" + name, expect)
             return
         if expect is not None:
-            name = displace(dir_fd, name, expect, target_dir.rstrip("/") + "/" + name)
+            shown = target_dir.rstrip("/") + "/" + name
+            aside = displace(dir_fd, name, expect, shown)
+            try:
+                os.unlink(aside, dir_fd=dir_fd)
+            except OSError as exc:
+                put_back(dir_fd, aside, name, shown)
+                fail("cannot remove %s (%s)" % (shown, exc.strerror))
+            return
         os.unlink(name, dir_fd=dir_fd)
     except OSError as exc:
         if expect is not None:

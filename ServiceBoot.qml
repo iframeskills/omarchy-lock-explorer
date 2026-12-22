@@ -26,30 +26,35 @@ Item {
     if (root.bootSetting === v) root.setBoot("stock")
     root.logEvent("delete-boot=" + v)
     if (v.indexOf("custom:") === 0) {
-      // A save still waiting would write the layout back after it is gone,
-      // and one running now must finish before the removal starts.
-      var name = v.substring(7)
-      if (bootSavesPending.hasOwnProperty(name)) {
+      // A save still waiting would write the layout back after it is gone.
+      var key = pendingKey(v.substring(7))
+      if (Object.prototype.hasOwnProperty.call(bootSavesPending, key)) {
         var pending = Object.assign({}, bootSavesPending)
-        delete pending[name]
+        delete pending[key]
         bootSavesPending = pending
       }
-      if (bootSaving) {
-        bootDeletesPending = bootDeletesPending.concat([v])
-        return true
-      }
     }
-    startBootDeletes([v])
+    bootDeletesPending = bootDeletesPending.concat([v])
+    drainBootDeletes()
     return true
   }
-  // Removals of custom layouts that wait for the save running now.
+  // Removals wait here while a save or an earlier removal runs, since a
+  // layout saved after its removal would be back. Drained when either one
+  // exits. bootDeleting, not the process's running, says one runs: running
+  // reads false until the start is handled, and a second command given in
+  // that time replaces the first, which then never runs.
   property var bootDeletesPending: []
-  function startBootDeletes(ids) {
+  property bool bootDeleting: false
+  function drainBootDeletes() {
+    if (bootSaving || bootDeleting || bootDeletesPending.length === 0) return false
     deleteBootItemProc.command = ["bash", "-c", root.deleteBootItemScript, "delboot",
       root.home + "/.config/omarchy/lock-videos",
       root.home + "/.local/state/omarchy/lock-explorer-boot-previews",
-      root.pluginDir + "/plymouth/custom/genlock.sh"].concat(ids)
+      root.pluginDir + "/plymouth/custom/genlock.sh"].concat(bootDeletesPending)
+    bootDeletesPending = []
+    bootDeleting = true
     deleteBootItemProc.running = true
+    return true
   }
 
   readonly property string deleteBootItemScript: '
@@ -76,6 +81,8 @@ done
   Process {
     id: deleteBootItemProc
     onExited: function(exitCode) {
+      bootDeleting = false
+      Qt.callLater(drainBootDeletes)
       root.refreshBootLists()
       root.rescanUserDesigns()
       root.refreshBootPreviews()
@@ -385,10 +392,13 @@ done
   }
 
   property string bootSaveName: ""
-  // Layout text waiting for the save that is running, by layout name; only
-  // the newest text of each layout is kept. The form saves as you type, so
-  // a save arriving mid-write must wait, never be dropped.
+  // Layout text waiting for the save that is running, by pendingKey of the
+  // layout name; only the newest text of each layout is kept. The form saves
+  // as you type, so a save arriving mid-write must wait, never be dropped.
   property var bootSavesPending: ({})
+  // A layout may be named __proto__ or hasOwnProperty, which as a bare key
+  // would reach the object's own machinery instead of a pending save.
+  function pendingKey(name) { return "=" + name }
   property bool bootSaving: false
   // The layout and its lock design twin, which is only replaced while it is
   // an unchanged twin (genlock.sh save). The pictures follow from
@@ -399,7 +409,7 @@ done
     if (text.length > 65536) return false
     if (bootSaving) {
       var pending = Object.assign({}, bootSavesPending)
-      pending[String(name)] = text
+      pending[pendingKey(String(name))] = text
       bootSavesPending = pending
       return true
     }
@@ -420,23 +430,21 @@ done
     onExited: function(exitCode) {
       root.logEvent("boot-design-saved=" + exitCode + " " + root.bootSaveName + " " + String(bootSaveOut.text || "").trim())
       bootSaving = false
-      if (bootDeletesPending.length > 0) {
-        var deletes = bootDeletesPending
-        bootDeletesPending = []
-        Qt.callLater(function() { startBootDeletes(deletes) })
-      }
-      var names = Object.keys(bootSavesPending)
-      if (names.length > 0) {
+      var keys = Object.keys(bootSavesPending)
+      if (keys.length > 0) {
         var pending = Object.assign({}, bootSavesPending)
-        var text = pending[names[0]]
-        delete pending[names[0]]
+        var text = pending[keys[0]]
+        delete pending[keys[0]]
         bootSavesPending = pending
         // Started once this exit is handled: the process does not take a
-        // new start from inside its own exit handler.
+        // new start from inside its own exit handler. Removals waiting go
+        // first; they are of other layouts, whose saves were dropped.
         bootSaving = true
-        Qt.callLater(function() { bootSaving = false; root.saveBootDesign(names[0], text) })
+        Qt.callLater(function() { bootSaving = false; drainBootDeletes(); root.saveBootDesign(keys[0].substring(1), text) })
         return
       }
+      // The removal's own exit refreshes the lists and the pictures.
+      if (drainBootDeletes()) return
       root.refreshBootPreviews()
       root.rescanUserDesigns()
     }
