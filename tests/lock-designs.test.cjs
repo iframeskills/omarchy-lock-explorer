@@ -351,7 +351,7 @@ const focusProbe = (allowed) => locked(`
     }
   }`);
 
-describe("the lock designs", { concurrency: true, skip: quickshellSkip }, () => {
+describe("the lock designs", { concurrency: false, skip: quickshellSkip }, () => {
   test("every design takes a typed password, submits it with Enter, takes the next try, and shows a key within 100 ms", async (t) => {
     async function round() {
       const results = [];
