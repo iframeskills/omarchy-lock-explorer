@@ -223,7 +223,7 @@ describe("the visual designer", { concurrency: true, skip: quickshellSkip }, () 
     atMost(wider[2], 4 * 46);
     atMost(taller[2], 2 * 96 + 2 * 2);
     atMost(checks, 92);
-    for (const { ms: time, waitedMs } of ms) assert.ok(time < tapLimitMs, `a tap took ${time} ms, besides ${waitedMs} ms waiting for a CPU`);
+    for (const { ms: time, waitedMs } of ms) assert.ok(time >= 0 && time < tapLimitMs, `a tap took ${time} ms, besides ${waitedMs} ms waiting for a CPU`);
   });
 });
 

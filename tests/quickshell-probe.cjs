@@ -17,7 +17,8 @@ const stepLimitMs = 20000;
 // of /proc/self/schedstat, which is the main thread's). That wait is other
 // programs' load; time the plugin spends running or blocked still counts. The wait
 // is read after Date.now() at the start and before it at the end, so all of
-// waitedMs falls inside the timed span.
+// waitedMs falls inside the timed span. A wait that cannot be read, or reads
+// outside the span, counts as none, so the answer is then timed by wall clock.
 const answerClock = (limitMs) => `  FileView { id: schedstat; path: "/proc/self/schedstat"; blockLoading: true; printErrors: false }
   function runQueueMs() { schedstat.reload(); schedstat.waitForJob(); return Number(schedstat.text().split(" ")[1]) / 1e6 }
   function fastest(act) {
@@ -25,7 +26,9 @@ const answerClock = (limitMs) => `  FileView { id: schedstat; path: "/proc/self/
     for (var i = 0; i < 5 && best.ms >= ${limitMs}; i++) {
       var at = Date.now(), queued = runQueueMs()
       act(i)
-      var waited = Math.round(runQueueMs() - queued), ms = Date.now() - at - waited
+      var waited = Math.round(runQueueMs() - queued), wall = Date.now() - at
+      if (!(waited >= 0 && waited <= wall)) waited = 0
+      var ms = wall - waited
       if (ms < best.ms) best = { ms: ms, waitedMs: waited }
     }
     return best

@@ -184,6 +184,6 @@ describe("the code editor", { concurrency: true, skip: quickshellSkip }, () => {
       seen.ms = [fastest(function() { type("x") }), fastest(function() { key(Qt.Key_Return) }), fastest(function() { key(Qt.Key_S, Qt.ControlModifier) })]
     } },`, { "One.qml": design("first", "  // a line\n".repeat(1000)) });
     assert.equal(seen.lines, true);
-    for (const { ms, waitedMs } of seen.ms) assert.ok(ms < tapLimitMs, `an answer took ${ms} ms, besides ${waitedMs} ms waiting for a CPU`);
+    for (const { ms, waitedMs } of seen.ms) assert.ok(ms >= 0 && ms < tapLimitMs, `an answer took ${ms} ms, besides ${waitedMs} ms waiting for a CPU`);
   });
 });
