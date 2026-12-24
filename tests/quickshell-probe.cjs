@@ -10,28 +10,25 @@ const root = path.join(__dirname, "..");
 // the limit is wall-clock time, not a count of timer ticks, and stays below
 // the 30 s limit on the whole quickshell run so a stuck step still reports.
 const stepLimitMs = 20000;
-// QML members for a probe that times an answer against a felt limit: fastest(act)
-// gives the best of up to five tries as { ms, waitedMs }. The limit is on the time
-// the plugin takes, so ms leaves out the time the shell's thread was ready to run
-// but waited in the kernel's run queue for a free CPU (waitedMs, the second field
-// of /proc/self/schedstat, which is the main thread's). That wait is other
-// programs' load; time the plugin spends running or blocked still counts. The wait
-// is read after Date.now() at the start and before it at the end, so all of
-// waitedMs falls inside the timed span. A wait that cannot be read, or reads
-// outside the span, counts as none, so the answer is then timed by wall clock.
-const answerClock = (limitMs) => `  FileView { id: schedstat; path: "/proc/self/schedstat"; blockLoading: true; printErrors: false }
-  function runQueueMs() { schedstat.reload(); schedstat.waitForJob(); return Number(schedstat.text().split(" ")[1]) / 1e6 }
-  function fastest(act) {
-    var best = { ms: Infinity, waitedMs: 0 }
-    for (var i = 0; i < 5 && best.ms >= ${limitMs}; i++) {
-      var at = Date.now(), queued = runQueueMs()
-      act(i)
-      var waited = Math.round(runQueueMs() - queued), wall = Date.now() - at
-      if (!(waited >= 0 && waited <= wall)) waited = 0
-      var ms = wall - waited
-      if (ms < best.ms) best = { ms: ms, waitedMs: waited }
-    }
-    return best
+// QML members for a probe that times an answer against a felt limit by wall
+// clock. answerStep(name, act) is a probe step: it times one try of act, keeps the
+// fastest in answers[name] and the count in tried[name], and puts itself back at
+// the front of the steps until a try answers within the limit or twenty ran. A
+// loaded machine shares its CPUs in bursts; tries one poll tick apart, with the
+// shell idle in between, sample more of those moments than tries back to back.
+// Each try is timed whole, CPU wait included.
+const answerClock = (limitMs) => `  property var answers: ({})
+  property var tried: ({})
+  function answerStep(name, act) {
+    var step = { ready: function() { return true }, then: function() {
+      var n = tried[name] = (tried[name] || 0) + 1
+      var at = Date.now()
+      act(n - 1)
+      var ms = Date.now() - at
+      if (!(answers[name] <= ms)) answers[name] = ms
+      if (answers[name] >= ${limitMs} && n < 20) rig.steps.unshift(step)
+    } }
+    return step
   }`;
 const quickshellSkip = spawnSync("quickshell", ["--version"]).status === 0 ? false : "quickshell is not installed";
 

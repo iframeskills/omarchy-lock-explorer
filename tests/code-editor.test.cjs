@@ -178,12 +178,16 @@ describe("the code editor", { concurrency: true, skip: quickshellSkip }, () => {
     assert.deepEqual(seen, { text: "", kept: huge.length });
   });
 
-  test("a key, a new line and a save in a design of 1000 lines each answer within 100 ms", async () => {
+  test("a key, a new line and a save in a design of 1000 lines each answer within 100 ms", async (t) => {
     const seen = await run(`${openOne}
       seen.lines = code.lineCount > 1000
-      seen.ms = [fastest(function() { type("x") }), fastest(function() { key(Qt.Key_Return) }), fastest(function() { key(Qt.Key_S, Qt.ControlModifier) })]
-    } },`, { "One.qml": design("first", "  // a line\n".repeat(1000)) });
+    } },
+    answerStep("key", function() { type("x") }),
+    answerStep("new line", function() { key(Qt.Key_Return) }),
+    answerStep("save", function() { key(Qt.Key_S, Qt.ControlModifier) }),
+    { ready: function() { return true }, then: function() { seen.ms = answers; seen.tries = tried } },`, { "One.qml": design("first", "  // a line\n".repeat(1000)) });
     assert.equal(seen.lines, true);
-    for (const { ms, waitedMs } of seen.ms) assert.ok(ms >= 0 && ms < tapLimitMs, `an answer took ${ms} ms, besides ${waitedMs} ms waiting for a CPU`);
+    t.diagnostic(`fastest answers ${JSON.stringify(seen.ms)} ms after ${JSON.stringify(seen.tries)} tries`);
+    for (const name of ["key", "new line", "save"]) assert.ok(seen.ms[name] >= 0 && seen.ms[name] < tapLimitMs, `the ${name} took ${seen.ms[name]} ms at best of ${seen.tries[name]} tries`);
   });
 });
