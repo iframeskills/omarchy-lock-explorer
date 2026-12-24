@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { describe, test } = require("node:test");
 const { loadLibrary } = require("./js-library.cjs");
-const { offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { answerClock, offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
 
 const root = path.join(__dirname, "..");
 const D = loadLibrary(path.join(root, "Designer.js"));
@@ -22,6 +22,7 @@ Item {
   readonly property var d: ex.designerView
   Explorer { id: ex }
   TestEvent { id: input }
+${answerClock(tapLimitMs)}
   FileView { id: layoutFile; path: Quickshell.env("HOME") + "/layout.qml"; blockLoading: true; blockWrites: true; printErrors: false }
   function key(k, modifiers) { input.keyClick(k, modifiers || Qt.NoModifier, -1) }
   function type(text) { for (var i = 0; i < text.length; i++) input.keyClickChar(text[i], Qt.NoModifier, -1) }
@@ -186,7 +187,7 @@ describe("the visual designer", { concurrency: true, skip: quickshellSkip }, () 
     assert.deepEqual(seen, { kept: art, dropped: [false, art, true] });
   });
 
-  test("a resize of a large drawing builds only the new cells, a stroke checks one row, and each answers within 100 ms", async () => {
+  test("a resize of a large drawing builds only the new cells, a stroke checks one row, and each answers within 100 ms", async (t) => {
     const seen = await run(`${drawing}
       var line = "\\u2588".repeat(92), lines = []
       for (var i = 0; i < 46; i++) lines.push(line)
@@ -199,11 +200,6 @@ describe("the visual designer", { concurrency: true, skip: quickshellSkip }, () 
         for (var i = 0; i < item.children.length; i++) count += fresh(item.children[i], mark)
         return count
       }
-      function fastest(act) {
-        var best = Infinity
-        for (var i = 0; i < 5 && best >= ${tapLimitMs}; i++) { var at = Date.now(); act(i); best = Math.min(best, Date.now() - at) }
-        return best
-      }
       var cells = seen.area().parent
       seen.all = fresh(cells, true)
       tap(text("Wider"))
@@ -215,19 +211,23 @@ describe("the visual designer", { concurrency: true, skip: quickshellSkip }, () 
       d.artChecks.length = 0
       d.artSet(3, 5, false)
       seen.checks = d.artChecks.length
-      seen.ms = [fastest(function(i) { d.artResize(i % 2 ? -4 : 4, i % 2 ? -2 : 2) }), fastest(function() { d.artInvert() }), fastest(function(i) { d.artSet(9, i, !d.artGrid[9][i]) })]
-    } },`, [
+    } },
+    answerStep("resize", function(i) { d.artResize(i % 2 ? -4 : 4, i % 2 ? -2 : 2) }),
+    answerStep("invert", function() { d.artInvert() }),
+    answerStep("stroke", function(i) { d.artSet(9, i, !d.artGrid[9][i]) }),
+    { ready: function() { return true }, then: function() { seen.ms = answers; seen.tries = tried } },`, [
       ["Designer.qml", "  property var artGrid: []\n", "  property var artGrid: []\n  property var artChecks: []\n"],
       ["DesignerArtEditor.qml", "color: artRow.line &&", "color: designer.artChecks.push(0) && artRow.line &&"],
     ]);
-    const { all, wider, taller, smaller, checks, ms } = seen;
+    const { all, wider, taller, smaller, checks, ms, tries } = seen;
     const atMost = (count, baseline) => assert.ok(count <= baseline * 1.05, `${count} is more than 5% above ${baseline}`);
     assert.ok(all > 92 * 46);
     assert.deepEqual([wider.slice(0, 2), taller.slice(0, 2), smaller], [[96, 46], [96, 48], [92, 46, 0]]);
     atMost(wider[2], 4 * 46);
     atMost(taller[2], 2 * 96 + 2 * 2);
     atMost(checks, 92);
-    for (const time of ms) assert.ok(time < tapLimitMs, `a tap took ${time} ms`);
+    t.diagnostic(`fastest answers ${JSON.stringify(ms)} ms after ${JSON.stringify(tries)} tries`);
+    for (const name of ["resize", "invert", "stroke"]) assert.ok(ms[name] >= 0 && ms[name] < tapLimitMs, `the ${name} took ${ms[name]} ms at best of ${tries[name]} tries`);
   });
 });
 
