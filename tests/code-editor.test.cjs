@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { describe, test } = require("node:test");
-const { offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { answerClock, offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
 
 const tapLimitMs = 100;
 const refuse = "#!/bin/sh\nexit 1\n";
@@ -36,6 +36,7 @@ Item {
   }
   Explorer { id: ex; service: lockService }
   TestEvent { id: input }
+${answerClock(tapLimitMs)}
   Component { id: fileOf; FileView { blockLoading: true; blockWrites: true; printErrors: false } }
   property var files: ({})
   function file(name) { return files[name] || (files[name] = fileOf.createObject(rig, { path: home + "/" + name + ".qml" })) }
@@ -179,15 +180,10 @@ describe("the code editor", { concurrency: true, skip: quickshellSkip }, () => {
 
   test("a key, a new line and a save in a design of 1000 lines each answer within 100 ms", async () => {
     const seen = await run(`${openOne}
-      function fastest(act) {
-        var best = Infinity
-        for (var i = 0; i < 5 && best >= ${tapLimitMs}; i++) { var at = Date.now(); act(); best = Math.min(best, Date.now() - at) }
-        return best
-      }
       seen.lines = code.lineCount > 1000
       seen.ms = [fastest(function() { type("x") }), fastest(function() { key(Qt.Key_Return) }), fastest(function() { key(Qt.Key_S, Qt.ControlModifier) })]
     } },`, { "One.qml": design("first", "  // a line\n".repeat(1000)) });
     assert.equal(seen.lines, true);
-    for (const ms of seen.ms) assert.ok(ms < tapLimitMs, `an answer took ${ms} ms`);
+    for (const { ms, waitedMs } of seen.ms) assert.ok(ms < tapLimitMs, `an answer took ${ms} ms, besides ${waitedMs} ms waiting for a CPU`);
   });
 });

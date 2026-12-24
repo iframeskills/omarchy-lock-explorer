@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { describe, test } = require("node:test");
 const { loadLibrary } = require("./js-library.cjs");
-const { offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { answerClock, offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
 
 const root = path.join(__dirname, "..");
 const D = loadLibrary(path.join(root, "Designer.js"));
@@ -22,6 +22,7 @@ Item {
   readonly property var d: ex.designerView
   Explorer { id: ex }
   TestEvent { id: input }
+${answerClock(tapLimitMs)}
   FileView { id: layoutFile; path: Quickshell.env("HOME") + "/layout.qml"; blockLoading: true; blockWrites: true; printErrors: false }
   function key(k, modifiers) { input.keyClick(k, modifiers || Qt.NoModifier, -1) }
   function type(text) { for (var i = 0; i < text.length; i++) input.keyClickChar(text[i], Qt.NoModifier, -1) }
@@ -199,11 +200,6 @@ describe("the visual designer", { concurrency: true, skip: quickshellSkip }, () 
         for (var i = 0; i < item.children.length; i++) count += fresh(item.children[i], mark)
         return count
       }
-      function fastest(act) {
-        var best = Infinity
-        for (var i = 0; i < 5 && best >= ${tapLimitMs}; i++) { var at = Date.now(); act(i); best = Math.min(best, Date.now() - at) }
-        return best
-      }
       var cells = seen.area().parent
       seen.all = fresh(cells, true)
       tap(text("Wider"))
@@ -227,7 +223,7 @@ describe("the visual designer", { concurrency: true, skip: quickshellSkip }, () 
     atMost(wider[2], 4 * 46);
     atMost(taller[2], 2 * 96 + 2 * 2);
     atMost(checks, 92);
-    for (const time of ms) assert.ok(time < tapLimitMs, `a tap took ${time} ms`);
+    for (const { ms: time, waitedMs } of ms) assert.ok(time < tapLimitMs, `a tap took ${time} ms, besides ${waitedMs} ms waiting for a CPU`);
   });
 });
 

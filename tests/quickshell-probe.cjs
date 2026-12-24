@@ -10,6 +10,26 @@ const root = path.join(__dirname, "..");
 // the limit is wall-clock time, not a count of timer ticks, and stays below
 // the 30 s limit on the whole quickshell run so a stuck step still reports.
 const stepLimitMs = 20000;
+// QML members for a probe that times an answer against a felt limit: fastest(act)
+// gives the best of up to five tries as { ms, waitedMs }. The limit is on the time
+// the plugin takes, so ms leaves out the time the shell's thread was ready to run
+// but waited in the kernel's run queue for a free CPU (waitedMs, the second field
+// of /proc/self/schedstat, which is the main thread's). That wait is other
+// programs' load; time the plugin spends running or blocked still counts. The wait
+// is read after Date.now() at the start and before it at the end, so all of
+// waitedMs falls inside the timed span.
+const answerClock = (limitMs) => `  FileView { id: schedstat; path: "/proc/self/schedstat"; blockLoading: true; printErrors: false }
+  function runQueueMs() { schedstat.reload(); schedstat.waitForJob(); return Number(schedstat.text().split(" ")[1]) / 1e6 }
+  function fastest(act) {
+    var best = { ms: Infinity, waitedMs: 0 }
+    for (var i = 0; i < 5 && best.ms >= ${limitMs}; i++) {
+      var at = Date.now(), queued = runQueueMs()
+      act(i)
+      var waited = Math.round(runQueueMs() - queued), ms = Date.now() - at - waited
+      if (ms < best.ms) best = { ms: ms, waitedMs: waited }
+    }
+    return best
+  }`;
 const quickshellSkip = spawnSync("quickshell", ["--version"]).status === 0 ? false : "quickshell is not installed";
 
 function copyPlugin(dir, edits = []) {
@@ -178,4 +198,4 @@ function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, files 
   });
 }
 
-module.exports = { copyPlugin, desktopCommands, offscreenExplorer, offscreenService, offscreenWindow, quickshellSkip, runProbe, standInSessionLock, stepLimitMs, themedCommons };
+module.exports = { answerClock, copyPlugin, desktopCommands, offscreenExplorer, offscreenService, offscreenWindow, quickshellSkip, runProbe, standInSessionLock, stepLimitMs, themedCommons };
