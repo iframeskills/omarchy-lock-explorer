@@ -352,18 +352,27 @@ const focusProbe = (allowed) => locked(`
   }`);
 
 describe("the lock designs", { concurrency: true, skip: quickshellSkip }, () => {
-  test("every design takes a typed password, submits it with Enter, takes the next try, and shows a key within 100 ms", async () => {
-    const round = async () => (await Promise.all(Array.from({ length: shards }, (_, shard) => runProbe(passwordProbe(shard), [], offline)))).flatMap((result) => result.designs);
+  test("every design takes a typed password, submits it with Enter, takes the next try, and shows a key within 100 ms", async (t) => {
+    async function round() {
+      const results = [];
+      for (let shard = 0; shard < shards; shard++) {
+        const { designs } = await runProbe(passwordProbe(shard), [], offline);
+        results.push(...designs);
+      }
+      return results;
+    }
     const results = await round();
     assert.ok(results.length >= 60, `only ${results.length} designs ran`);
     for (const { id, submitted, retyped, error } of results)
       assert.deepEqual({ id, submitted, retyped, error }, { id, submitted: ["aZ1"], retyped: "b", error: "" });
-    let slow = results.filter(({ keyMs }) => keyMs >= tapLimitMs);
-    for (let extra = 1; extra < rounds && slow.length > 0; extra++) {
+    for (let attempt = 1; attempt < rounds && results.some(({ keyMs }) => keyMs >= tapLimitMs); attempt++) {
       const again = await round();
-      slow = slow.filter(({ id }) => again.find((result) => result.id === id).keyMs >= tapLimitMs);
+      for (const result of results)
+        result.keyMs = Math.min(result.keyMs, again.find(({ id }) => id === result.id).keyMs);
     }
-    assert.deepEqual(slow.map(({ id, keyMs }) => `${id} ${keyMs} ms`), []);
+    t.diagnostic(`${results.length} designs, slowest best key time ${Math.max(...results.map(({ keyMs }) => keyMs))} ms`);
+    for (const { id, keyMs } of results)
+      assert.ok(keyMs < tapLimitMs, `${id} took ${keyMs} ms, limit ${tapLimitMs} ms`);
   });
 
   test("a design takes the keyboard when its host allows it, and never before", async () => {
