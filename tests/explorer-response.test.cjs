@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { closeSync, openSync } = require("node:fs");
 const { describe, test } = require("node:test");
 const { offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
 
@@ -141,16 +143,27 @@ function failedSteps(result) {
   return result.steps.filter((step) => !step.ok).map((step) => step.name);
 }
 
-describe("the explorer", { concurrency: true, skip: quickshellSkip }, () => {
-  test("every tap and key shows its result within 100 ms, and the explorer opens within 1 s", async () => {
+async function isolatedBrowseRound() {
+  const lock = openSync(__filename, "r");
+  try {
+    execFileSync("flock", ["--exclusive", "--timeout", "90", "3"], { stdio: ["ignore", "ignore", "inherit", lock] });
+    return await run(browse);
+  } finally {
+    closeSync(lock);
+  }
+}
+
+describe("the explorer", { skip: quickshellSkip }, () => {
+  test("every tap and key shows its result within 100 ms, and the explorer opens within 1 s", async (t) => {
     const limit = (name) => (name === "open" ? usableLimitMs : tapLimitMs);
-    const slow = (results) => results[0].steps.map(({ name }, at) => [name, Math.min(...results.map((result) => result.steps[at].ms))])
-      .filter(([name, ms]) => ms >= limit(name));
+    const best = (results) => results[0].steps.map(({ name }, at) => [name, Math.min(...results.map((result) => result.steps[at].ms))]);
+    const slow = (results) => best(results).filter(([name, ms]) => ms >= limit(name));
     const builtByJump = (results) => Math.min(...results.map((result) => result.steps.find((step) => step.name === "first animation").upAfterPress));
     const passed = (results) => slow(results).length === 0 && builtByJump(results) === 0;
     const results = [];
-    do results.push(await run(browse));
+    do results.push(await isolatedBrowseRound());
     while (results.length < maxRounds && !passed(results));
+    t.diagnostic(`Best wall times in ms across ${results.length} round(s): ${JSON.stringify(Object.fromEntries(best(results)))}`);
     for (const result of results) assert.deepEqual(failedSteps(result), []);
     assert.deepEqual(slow(results), [], "these took too long in every round, in ms");
     assert.equal(builtByJump(results), 0, "a jump must draw the grid before it builds the lock designs of the new cards");
