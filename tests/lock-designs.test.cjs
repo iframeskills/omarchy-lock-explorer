@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { describe, test } = require("node:test");
-const { quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { quickshellSkip, runProbe, stepLimitMs, themedCommons } = require("./quickshell-probe.cjs");
 
 const tapLimitMs = 100;
 const shards = 4;
@@ -45,7 +45,7 @@ const passwordProbe = (shard) => locked(`
   property int framesLeft: 0
   property double pressedAt: 0
   property int keyMs: 0
-  property int tries: 0
+  property double since: Date.now()
   function next() {
     if (queue.length === 0) {
       console.warn("RESULT " + JSON.stringify({ designs: results }))
@@ -55,7 +55,7 @@ const passwordProbe = (shard) => locked(`
     host.failureMessage = ""
     host.passwordText = ""
     host.designId = queue[0]
-    tries = 0
+    since = Date.now()
     focused.start()
   }
   function finish() {
@@ -84,8 +84,10 @@ const passwordProbe = (shard) => locked(`
     onTriggered: {
       host.forcePasswordFocus()
       var field = host.item ? host.item.inputItem : null
-      if (!(field && field.activeFocus) && ++top.tries < 200) return
+      var up = !!(field && field.activeFocus)
+      if (!up && Date.now() - top.since < ${stepLimitMs}) return
       stop()
+      if (!up) { console.warn("RESULT " + JSON.stringify({ designs: results, stuck: queue[0] })); return }
       top.pressedAt = Date.now()
       top.type("a")
       top.framesLeft = 2
@@ -126,14 +128,17 @@ const cobwebProbe = locked(`
     ]
     poll.start()
   }
-  property int tries: 0
+  property double since: Date.now()
   Timer {
     id: poll
     interval: 20; repeat: true
     onTriggered: {
-      if (!top.pending[0].ready() && ++top.tries < 1000) return
+      var up = top.pending[0].ready()
+      if (!up && Date.now() - top.since < ${stepLimitMs}) return
       stop()
+      if (!up) { top.phases.stuck = top.pending.length; console.warn("RESULT " + JSON.stringify(top.phases)); return }
       top.pending.shift().then()
+      top.since = Date.now()
       if (top.pending.length > 0) start()
       else console.warn("RESULT " + JSON.stringify(top.phases))
     }
@@ -170,14 +175,17 @@ const ghostsProbe = locked(`
     ]
     poll.start()
   }
-  property int tries: 0
+  property double since: Date.now()
   Timer {
     id: poll
     interval: 20; repeat: true
     onTriggered: {
-      if (!top.pending[0].ready() && ++top.tries < 1000) return
+      var up = top.pending[0].ready()
+      if (!up && Date.now() - top.since < ${stepLimitMs}) return
       stop()
+      if (!up) { top.phases.stuck = top.pending.length; console.warn("RESULT " + JSON.stringify(top.phases)); return }
       top.pending.shift().then()
+      top.since = Date.now()
       if (top.pending.length > 0) start()
       else console.warn("RESULT " + JSON.stringify(top.phases))
     }
@@ -274,14 +282,17 @@ const traceProbe = locked(`
     ]
     poll.start()
   }
-  property int tries: 0
+  property double since: Date.now()
   Timer {
     id: poll
     interval: 20; repeat: true
     onTriggered: {
-      if (!top.pending[0].ready() && ++top.tries < 1000) return
+      var up = top.pending[0].ready()
+      if (!up && Date.now() - top.since < ${stepLimitMs}) return
       stop()
+      if (!up) { top.phases.stuck = top.pending.length; console.warn("RESULT " + JSON.stringify(top.phases)); return }
       top.pending.shift().then()
+      top.since = Date.now()
       if (top.pending.length > 0) start()
       else console.warn("RESULT " + JSON.stringify(top.phases))
     }

@@ -3,7 +3,7 @@ const { describe, test } = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { quickshellSkip, runProbe, stepLimitMs, themedCommons } = require("./quickshell-probe.cjs");
 
 const esc = "\x1b";
 const reset = `${esc}[0m`;
@@ -56,7 +56,7 @@ Item {
   readonly property int texts: queue[0] === "cipher" ? 2 : 1
   property var seen: ({})
   property bool woken: false
-  property int tries: 0
+  property double since: Date.now()
   FloatingWindow {
     visible: true
     implicitWidth: 1280
@@ -66,12 +66,12 @@ Item {
   Timer {
     interval: 100; running: true; repeat: true
     onTriggered: {
-      if (!host.screenAwake) { host.starts = 0; host.screenAwake = true; return }
-      if (host.starts < top.texts && ++top.tries < 100) return
+      if (!host.screenAwake) { host.starts = 0; host.screenAwake = true; top.since = Date.now(); return }
+      if (host.starts < top.texts && Date.now() - top.since >= ${stepLimitMs}) { stop(); console.warn("RESULT " + JSON.stringify({ stuck: top.queue[0], seen: top.seen })); return }
+      if (host.starts < top.texts) return
       if (!settled.running && !settled.done) { settled.start(); return }
       if (settled.running) return
       settled.done = false
-      top.tries = 0
       var id = top.queue[0]
       top.seen[id] = (top.seen[id] || []).concat([host.starts])
       if (!top.woken) { top.woken = true; host.screenAwake = false; return }
@@ -79,6 +79,7 @@ Item {
       host.starts = 0
       if (top.queue.length === 1) { stop(); console.warn("RESULT " + JSON.stringify(top.seen)); return }
       top.queue = top.queue.slice(1)
+      top.since = Date.now()
     }
   }
   Timer { id: settled; property bool done: false; interval: 100; onTriggered: done = true }

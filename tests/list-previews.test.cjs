@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { describe, test } = require("node:test");
-const { offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { offscreenExplorer, quickshellSkip, runProbe, stepLimitMs, themedCommons } = require("./quickshell-probe.cjs");
 
 const refuse = "#!/bin/sh\nexit 1\n";
 const starred = "card ring orbit analog editorial storm eyes river ticket marquee meridian blueprint receipt metro ghosts cobweb panel core beacon forge login tracking".split(" ");
@@ -11,7 +11,7 @@ import "Designs.js" as Designs
 Item {
   id: rig
   property var seen: ({})
-  property int tries: 0
+  property double stepAt: Date.now()
   property var list: null
   QtObject {
     id: lockService
@@ -54,9 +54,9 @@ ${steps}
     interval: 10; repeat: true; running: true
     onTriggered: {
       var stuck = !rig.steps[0].ready()
-      if (stuck && ++rig.tries < 1200) return
+      if (stuck && Date.now() - rig.stepAt < ${stepLimitMs}) return
       if (stuck) { rig.seen.stuck = rig.steps.length; rig.steps = [] }
-      else rig.steps.shift().then()
+      else { rig.steps.shift().then(); rig.stepAt = Date.now() }
       if (rig.steps.length > 0) return
       stop()
       console.warn("RESULT " + JSON.stringify(rig.seen))

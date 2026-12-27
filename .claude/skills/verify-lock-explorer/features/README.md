@@ -17,4 +17,4 @@ own shell.
 ## Proof and skip reporting
 
 - Report the `verify.sh` lines, the exit code and the evidence folder.
-- Report a visual change as "parses, not rendered". Do not claim that it looks right.
+- Report which checks ran. The offscreen quickshell probes in `tests/` skip when `quickshell` is missing: say "probes skipped", never "probes pass". They check behavior with stand-in theme components, never how a design looks; report a visual change as "parses, not looked at".

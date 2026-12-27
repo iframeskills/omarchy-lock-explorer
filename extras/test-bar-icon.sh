@@ -23,6 +23,8 @@ echo "$*" >> "$SHELL_CALLS"
 exit 0
 SH
 chmod +x "$root/bin/omarchy-shell"
+# On a noexec mount PATH would skip the stand-in and reach the real shell.
+[[ -x $root/bin/omarchy-shell ]] && SHELL_CALLS=/dev/null "$root/bin/omarchy-shell" || { echo "the stand-in omarchy-shell cannot run in $root" >&2; exit 1; }
 export PATH="$root/bin:$PATH" SHELL_CALLS="$root/calls"
 export OMARCHY_PATH="$root/omarchy"
 unset XDG_CONFIG_HOME

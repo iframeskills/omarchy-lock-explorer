@@ -14,54 +14,23 @@ scripts in a throwaway `HOME`.
 
 ## Launch
 
-There is no app to start. One command runs every step:
-
-```
-.claude/skills/verify-lock-explorer/verify.sh run
-```
-
-`verify.sh static` runs the checks only; `verify.sh bar-icon` runs only the bar icon drive.
-Each step writes its log to the evidence folder. Exit 0 means every step passed.
-
-## Doctor
-
-Run `verify.sh` bare. It prints the repo path and the `qmllint` that it found. If `qmllint`
-is missing, `extras/qml-syntax-check.sh` prints a note and passes, so the QML parse proves
-nothing; install `qt6-declarative` first. Also needed: `node`, `python3`, `jq`, `shellcheck`.
-
-## Drive
-
-- QML parse: `extras/qml-syntax-check.sh` parses all `.qml` files with `qmllint`. A file
-  that does not parse cannot load in the shell. An import that the file does not use also
-  fails, and so does an alias or a member that another `.qml` file of the repo does not have;
-  `qs.Commons` and `qs.Ui` are judged only with Omarchy installed. Warnings for `qs.Commons` and Quickshell
-  imports are expected and filtered.
-- Logic: `node --test tests/*.test.cjs` runs the JS tests of `Bridge.js`, `Designs.js` and
-  more.
-- UI to service contract: `extras/test-service-api.py` checks that every service member that
-  the UI uses exists.
-- Bar icon: `extras/bar-icon.sh` adds, reports and removes the widget in
-  `$HOME/.config/omarchy/shell.json`. `verify.sh bar-icon` sets `HOME` to a temp folder and
-  checks the JSON with `jq`. See `features/bar-icon.md`.
+`.claude/skills/verify-lock-explorer/verify.sh run` runs every step; bare `verify.sh` lists the others
+and the `qmllint` it found. Exit 0 means every step passed.
+If `qmllint` is missing, `extras/qml-syntax-check.sh` passes without parsing anything, so install `qt6-declarative` first.
+Also needed: `node`, `python3`, `jq`, `shellcheck`.
 
 ## Evidence
 
-The evidence folder is `/tmp/verify-lock-explorer-<timestamp>`, or `$VERIFY_EVIDENCE` if
-set. It holds one `.log` per step and `shell.json.after-add` and `shell.json.after-remove`.
+Each step writes one `.log` to `/tmp/verify-lock-explorer-<timestamp>` (or `$VERIFY_EVIDENCE`).
 Quote the `ok`/`FAIL` lines and the folder path in the gate report.
-
-## Cleanup
-
-`verify.sh` removes its temp `HOME` itself. It starts no process. Keep the evidence folder.
+The bar icon drive also keeps `shell.json.after-add` and `shell.json.after-remove`; see `features/bar-icon.md`.
 
 ## Gotchas
 
-- Open question: there is no way yet to render a QML file headless, because the plugin
-  imports `qs.Commons` from the shell. A visual change (icon, design, layout) is proven
-  only to parse, not to look right. A nested `omarchy-shell` with its own `HOME` and
-  Wayland socket is untested.
-- Open question: Service logic such as `addBarIconOnceOnFirstStart()` in `ServiceSettingsStore.qml` runs only in the shell.
-  Nothing here drives its timers; the bar icon drive proves only the script that it calls.
 - `extras/boot-vm-test.sh` and `extras/addon-vm-test.sh` boot QEMU and read the host UKI.
   Run them only for a change under `plymouth/`; they are slow and not part of `verify.sh`.
+- The node tests drive QML in offscreen `quickshell` probes with stand-in theme components, and skip them when
+  `quickshell` is missing: say "probes skipped", never "probes pass". They prove behavior, never looks: report a visual change as "parses, not looked at".
+- `addBarIconOnceOnFirstStart()` in `ServiceSettingsStore.qml` runs its timers only in the shell;
+  the bar icon drive proves only the script it calls. The `formal-bar-icon-first-start` skill covers the timers.
 - A comment-only change in QML: the QML parse and the facade test are the proof.

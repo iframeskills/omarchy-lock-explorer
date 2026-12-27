@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { describe, test } = require("node:test");
-const { offscreenWindow, quickshellSkip, runProbe } = require("./quickshell-probe.cjs");
+const { offscreenWindow, quickshellSkip, runProbe, stepLimitMs } = require("./quickshell-probe.cjs");
 
 const preview = "ServicePreview.qml";
 const countedPreview = [
@@ -40,8 +40,16 @@ Item {
     console.warn("RESULT " + JSON.stringify({ atStart: atStart, atOpen: atOpen, hosts: hosts.length, focused: focused(),
       typed: hosts[0].item.passwordText, design: String(hosts[0].item).split(/_QMLTYPE_|\\(/)[0] }))
   }
-  Timer { id: opened; interval: 10; repeat: true; property int tries: 0; onTriggered: if (top.focused() || ++tries > 100) { stop(); top.report() } }
-  Timer { id: idle; interval: 10; repeat: true; property int tries: 0; onTriggered: if (top.hosts.length || ++tries > 500) { stop(); top.open() } }
+  Timer { id: opened; interval: 10; repeat: true; property double since: 0; onRunningChanged: if (running) since = Date.now()
+    onTriggered: {
+      if (top.focused()) { stop(); top.report() }
+      else if (Date.now() - since > ${stepLimitMs}) { stop(); console.warn("RESULT " + JSON.stringify({ stuck: "the input never took focus", hosts: top.hosts.length })) }
+    } }
+  Timer { id: idle; interval: 10; repeat: true; property double since: 0; onRunningChanged: if (running) since = Date.now()
+    onTriggered: {
+      if (top.hosts.length) { stop(); top.open() }
+      else if (Date.now() - since > ${stepLimitMs}) { stop(); console.warn("RESULT " + JSON.stringify({ stuck: "the background host never appeared" })) }
+    } }
   Component.onCompleted: {
     atStart = hosts.length
     if (${openAtStart}) open()
