@@ -21,5 +21,5 @@ Run `.claude/skills/verify-lock-explorer/verify.sh static`. Require `ok` on `qml
 
 ## Gotchas
 
-- No headless render exists, so a visual change is not proven to look right.
+- The offscreen quickshell probes check behavior (focus, builds, timing), not looks, and are skipped when `quickshell` is missing, so a visual change is not proven to look right.
 - Never run `omarchy-shell lock` commands here: they reach the user's own shell.

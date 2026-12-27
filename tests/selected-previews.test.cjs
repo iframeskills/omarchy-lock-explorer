@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { describe, test } = require("node:test");
-const { offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { offscreenExplorer, quickshellSkip, runProbe, stepLimitMs, themedCommons } = require("./quickshell-probe.cjs");
 
 const refuse = "#!/bin/sh\nexit 1\n";
 const ownDesign = 'import QtQuick\nimport "../shell/app/designs"\n\nDesignBase { objectName: "own" }\n';
@@ -11,7 +11,7 @@ import Quickshell
 Item {
   id: rig
   property var seen: ({})
-  property int tries: 0
+  property double stepAt: Date.now()
   property var hosts: ({})
   property var builds: ({ panel: 0, side: 0, full: 0 })
   QtObject {
@@ -54,10 +54,10 @@ ${steps}
     interval: 10; repeat: true
     onTriggered: {
       var stuck = !rig.steps[0].ready()
-      if (stuck && ++rig.tries < 1000) return
+      if (stuck && Date.now() - rig.stepAt < ${stepLimitMs}) return
       stop()
       if (stuck) { rig.seen.stuck = rig.steps.length; rig.steps = [] }
-      else rig.steps.shift().then()
+      else { rig.steps.shift().then(); rig.stepAt = Date.now() }
       if (rig.steps.length > 0) return start()
       console.warn("RESULT " + JSON.stringify(rig.seen))
     }
@@ -147,7 +147,7 @@ describe("the previews of the selected design", { concurrency: true, skip: quick
       ex.selectById("my-own")
       ex.sidePanel.reveal()
     } },
-    { ready: function() { return behind().length === 0 && (seen.drawn().every(function(name) { return name === "own" }) || tries > 300) }, then: function() {
+    { ready: function() { return behind().length === 0 && (seen.drawn().every(function(name) { return name === "own" })) }, then: function() {
       seen.shown = seen.drawn()
       delete seen.drawn
     } },`);

@@ -16,7 +16,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { after, describe, test } = require("node:test");
-const { desktopCommands, offscreenService, quickshellSkip, runProbe, standInSessionLock } = require("./quickshell-probe.cjs");
+const { desktopCommands, offscreenService, quickshellSkip, runProbe, standInSessionLock, stepLimitMs } = require("./quickshell-probe.cjs");
 
 const root = path.join(__dirname, "..");
 const bash = ["/usr/bin/bash", "/bin/bash"].find((file) => fs.existsSync(file));
@@ -198,16 +198,28 @@ describe("a design written while a save or a removal runs", () => {
     write(path.join(p.dir, "mylayout.mp4"), "clip");
     const clip = qmlScript("ServiceMedia.qml", "clipDesignScript");
     const clipArgs = [path.join(p.app, "extras/safe-paths.sh"), path.join(p.dir, "mylayout.mp4"), path.join(p.home, ".config/omarchy/lock-videos"), p.designs, 'import "../designs"'];
-    // Run by the first writer's write: while it holds the name, the second
-    // must wait, so it is given three seconds and then stopped.
+    // Run by the first writer's write, which holds the name: the second must
+    // be seen waiting for it in /proc/locks, then is stopped.
     const second = path.join(p.dir, "second");
     const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
     write(`${second}.sh`, clip);
-    write(second, `#!${bash}\ntimeout 3 ${bash} -c "$(cat ${quote(second + ".sh")})" ${clipArgs.map(quote).join(" ")} >/dev/null 2>&1; echo $? > ${quote(second + ".status")}\n`, 0o755);
+    write(second, `#!${bash}
+setsid ${bash} -c "$(cat ${quote(second + ".sh")})" ${clipArgs.map(quote).join(" ")} >${quote(second + ".out")} 2>&1 &
+writer=$!
+inode=$(stat -c %i ${quote(p.designs)})
+verdict=never
+for _ in $(seq 100); do
+  if grep -q -- "-> FLOCK.*:$inode " /proc/locks; then verdict=waited; break; fi
+  sleep 0.1
+done
+kill -- -$writer
+wait $writer 2>/dev/null
+echo $verdict > ${quote(second + ".status")}
+`, 0o755);
     const designer = qmlScript("ServiceDesignFiles.qml", "designerCreateScript");
     p.run(["-c", designer, path.join(p.app, "extras/safe-paths.sh"), p.designs, "// designer:1:{}\nimport QtQuick\nItem {}\n"],
       { script: "-c", meanwhile: { action: "put", name: "MyLayout.qml", file: path.join(p.dir, "unused"), text: "", run: second } });
-    assert.equal(fs.readFileSync(`${second}.status`, "utf8").trim(), "124", "the second writer did not wait for the first one's name");
+    assert.equal(fs.readFileSync(`${second}.status`, "utf8").trim(), "waited", "the second writer was never seen waiting for the first one's name");
     assert.deepEqual(fs.readdirSync(p.designs).filter((f) => f.endsWith(".qml")), ["MyLayout.qml"]);
     p.run(["-c", clip, ...clipArgs], { script: "-c" });
     assert.deepEqual(fs.readdirSync(p.designs).filter((f) => f.endsWith(".qml")).sort(), ["MyLayout.qml", "mylayout2.qml"]);
@@ -331,7 +343,7 @@ ${steps}
     onTriggered: {
       var step = top.steps[0]
       var stuck = step.ready && !step.ready()
-      if (stuck && Date.now() - top.stepAt < 10000) return
+      if (stuck && Date.now() - top.stepAt < ${stepLimitMs}) return
       if (stuck) { top.seen.stuck = { left: top.steps.length, layouts: s ? s.bootCustomDesigns : null, running: s ? s.bootPreviewsRunning : null }; top.steps = [] }
       else { top.steps.shift(); step.then(); top.stepAt = Date.now() }
       if (top.steps.length > 0) return
@@ -368,7 +380,7 @@ function runService(steps, homeFiles) {
 
 const entry = (file, text, moved = 0) => `${file} ${sha(text)} ${moved}`;
 
-describe("the service", { skip: quickshellSkip, concurrency: true }, () => {
+describe("the service", { skip: quickshellSkip, concurrency: 1 }, () => {
   test("refreshes the pictures, also after a theme change, without touching an edited twin or a design of the user's own", async () => {
     const edited = editedTwin("desk");
     const seen = await runService(`

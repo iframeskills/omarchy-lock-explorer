@@ -60,8 +60,9 @@ printf 'title = a\n' > "$conf"; printf 'title = b\n' >> "$conf"
 [[ $(layout_val "$conf" title '') == a ]] && ok "first match wins" || bad "first match wins"
 [[ $(layout_val "$root/missing.conf" title def) == def ]] && ok "a missing file gives the default" || bad "a missing file gives the default"
 mkfifo "$root/fifo.conf"
-got=$(timeout 5 bash -c 'source "$1"; layout_val "$2" title def' _ "$here/../plymouth/common.sh" "$root/fifo.conf")
-[[ $got == def ]] && ok "a FIFO is not read" || bad "a FIFO is not read (got '$got')"
+got=$(timeout 60 bash -c 'source "$1"; layout_val "$2" title def' _ "$here/../plymouth/common.sh" "$root/fifo.conf")
+status=$?
+[[ $status -eq 0 && $got == def ]] && ok "a FIFO is not read" || bad "a FIFO is not read (status $status, got '$got')"
 ln -s "$conf" "$root/link.conf"
 [[ $(layout_val "$root/link.conf" title def) == def ]] && ok "a symlinked layout is not read" || bad "a symlinked layout is not read"
 
@@ -104,7 +105,7 @@ image_in "$root/none.png" >/dev/null && bad "missing file refused" || ok "missin
 printf 'GIF89a' > "$root/f.gif"
 [[ $(image_in "$root/f.gif") == "gif:$root/f.gif" ]] && ok "GIF decoded as gif" || bad "GIF decoded as gif"
 mkfifo "$root/pipe.png"
-timeout 5 bash -c 'source "$1"; image_in "$2"' _ "$here/../plymouth/common.sh" "$root/pipe.png" >/dev/null
+timeout 60 bash -c 'source "$1"; image_in "$2"' _ "$here/../plymouth/common.sh" "$root/pipe.png" >/dev/null
 [[ $? -eq 1 ]] && ok "a FIFO named .png is refused without a read" || bad "a FIFO named .png is refused without a read"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail_count"

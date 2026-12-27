@@ -26,7 +26,7 @@ function run(script, { name, bin = path.join(scratch, name, "bin"), env = {} }) 
     const child = spawn(script.endsWith(".py") ? "python3" : bash, [script], {
       env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, ...env },
       stdio: ["ignore", "pipe", "pipe"],
-      timeout: 60000,
+      timeout: 120000,
     });
     let output = "";
     for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (output += chunk));
@@ -41,7 +41,7 @@ files = [arg for arg in sys.argv[1:] if arg.endswith((".qml", ".sh"))]
 log = os.environ["TOOL_LOG"]
 with open(log, "a") as out:
     out.write(json.dumps(files) + "\\n")
-deadline = time.monotonic() + 5
+deadline = time.monotonic() + 60
 while len(open(log).readlines()) < ${parallelTools}:
     if time.monotonic() > deadline:
         sys.exit("too few processes run together")

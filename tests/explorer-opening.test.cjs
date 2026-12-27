@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { describe, test } = require("node:test");
-const { offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { offscreenExplorer, quickshellSkip, runProbe, stepLimitMs, themedCommons } = require("./quickshell-probe.cjs");
 
 const refuse = "#!/bin/sh\nexit 1\n";
 
@@ -11,7 +11,7 @@ import QtTest
 import Quickshell
 Item {
   id: rig
-  property int tries: 0
+  property double since: Date.now()
   QtObject {
     id: lockService
     property int designsRevision: 0
@@ -42,8 +42,10 @@ Item {
   Timer {
     interval: 10; repeat: true; running: true
     onTriggered: {
-      if (!(!ex.revealTimer.running && ex.keyCatcher.activeFocus && (${ready})) && ++rig.tries < 1200) return
+      var up = !ex.revealTimer.running && ex.keyCatcher.activeFocus && (${ready})
+      if (!up && Date.now() - rig.since < ${stepLimitMs}) return
       stop()
+      if (!up) { console.warn("RESULT " + JSON.stringify({ stuck: "the explorer never settled" })); return }
       var pressed = rig.press(${JSON.stringify(keys)})
       console.warn("RESULT " + JSON.stringify(${result}))
     }

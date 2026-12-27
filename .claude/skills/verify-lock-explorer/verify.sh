@@ -49,21 +49,28 @@ static() {
 
 bar_icon_drive() {
   local home
-  home=$(mktemp -d /tmp/verify-lock-explorer-home.XXXXXX)
+  home=$(mktemp -d /tmp/verify-lock-explorer-home.XXXXXX) || return 1
+  # bar-icon.sh asks the running shell to rescan; a stand-in keeps the user's shell out of it.
+  # A temp folder on a noexec mount makes PATH skip the stand-in, so it must run before anything is driven.
+  if ! { mkdir "$home/bin" && printf '#!/bin/sh\nexit 0\n' >"$home/bin/omarchy-shell" && chmod +x "$home/bin/omarchy-shell" && "$home/bin/omarchy-shell"; }; then
+    rm -rf -- "$home"
+    return 1
+  fi
+  # step runs this in an if condition, where set -e does nothing, so every command exits on its own.
   (
-    set -e
-    export HOME=$home
+    export PATH=$home/bin:$PATH HOME=$home
     unset XDG_CONFIG_HOME
-    test "$(bash extras/bar-icon.sh --status)" = missing
-    bash extras/bar-icon.sh
-    test "$(bash extras/bar-icon.sh --status)" = installed
-    jq -e --arg src "$repo/BarWidget.qml" '[.bar.layout.right[] | select(.id == "lock-explorer" and .type == "qml" and .source == $src)] | length == 1' "$HOME/.config/omarchy/shell.json"
-    cp "$HOME/.config/omarchy/shell.json" "$evidence/shell.json.after-add"
-    bash extras/bar-icon.sh
-    jq -e '[.bar.layout.right[] | select(.id == "lock-explorer")] | length == 1' "$HOME/.config/omarchy/shell.json"
-    bash extras/bar-icon.sh --remove
-    test "$(bash extras/bar-icon.sh --status)" = missing
-    cp "$HOME/.config/omarchy/shell.json" "$evidence/shell.json.after-remove"
+    [ "$(command -v omarchy-shell)" = "$home/bin/omarchy-shell" ] || exit 1
+    test "$(bash extras/bar-icon.sh --status)" = missing || exit 1
+    bash extras/bar-icon.sh || exit 1
+    test "$(bash extras/bar-icon.sh --status)" = installed || exit 1
+    jq -e --arg src "$repo/BarWidget.qml" '[.bar.layout.right[] | select(.id == "lock-explorer" and .type == "qml" and .source == $src)] | length == 1' "$HOME/.config/omarchy/shell.json" || exit 1
+    cp "$HOME/.config/omarchy/shell.json" "$evidence/shell.json.after-add" || exit 1
+    bash extras/bar-icon.sh || exit 1
+    jq -e '[.bar.layout.right[] | select(.id == "lock-explorer")] | length == 1' "$HOME/.config/omarchy/shell.json" || exit 1
+    bash extras/bar-icon.sh --remove || exit 1
+    test "$(bash extras/bar-icon.sh --status)" = missing || exit 1
+    cp "$HOME/.config/omarchy/shell.json" "$evidence/shell.json.after-remove" || exit 1
   )
   local rc=$?
   rm -rf -- "$home"

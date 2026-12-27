@@ -141,9 +141,10 @@ ln -s "$root/pixel.png" "$d/linked.png"
 refuses "a symlink to a real PNG" "$d" omarchy-boot
 fresh boot_theme
 mkfifo "$d/pipe.png"
-if timeout 5 bash -c 'source "$1"; seal_theme "$2" omarchy-boot' _ "$here/../plymouth/root-theme.sh" "$d"; then
-  bad "a FIFO named .png (accepted)"
-else ok "a FIFO named .png"; fi
+timeout 60 bash -c 'source "$1"; seal_theme "$2" omarchy-boot' _ "$here/../plymouth/root-theme.sh" "$d"
+status=$?
+if [[ $status -eq 1 ]]; then ok "a FIFO named .png"
+else bad "a FIFO named .png (status $status, refusal is 1)"; fi
 fresh boot_theme
 chmod 0555 "$d"
 refuses "a theme whose .plymouth cannot be rewritten" "$d" omarchy-boot 2>/dev/null

@@ -32,13 +32,12 @@ ${steps}
     interval: 5; repeat: true; running: true
     onTriggered: {
       var stuck = !rig.steps[0].ready()
-      var hung = svc.passwordPam.active || svc.fingerprintPam.active || svc.facePam.active || svc.fido2Authenticating
-      if (stuck && Date.now() - rig.stepAt < (hung ? 6000 : ${stepLimitMs})) return
+      if (stuck && Date.now() - rig.stepAt < ${stepLimitMs}) return
       stop()
       if (stuck) {
         rig.seen.stuck = rig.steps.length
         rig.seen.events = rig.events
-        rig.seen.hung = hung
+        rig.seen.wakes = svc.wakes
         rig.steps = []
       } else {
         rig.steps.shift().then()
@@ -60,17 +59,17 @@ const hangOnce = (script) => {
   const gate = `${script}.gate`;
   const file = `${script}.hang`;
   assert.equal(spawnSync("mkfifo", [gate]).status, 0);
-  fs.writeFileSync(file, `#!/bin/bash\nmkdir '${script}.hung' && read -r -t 10 <> '${gate}'\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(file, `#!/bin/bash\necho start >> '${script}.starts'\nmkdir '${script}.hung' && read -r -t 10 <> '${gate}'\nexit 0\n`, { mode: 0o755 });
   return file;
 };
 
-describe("the lock service with a real login check and a stand-in for the session lock", { concurrency: true, skip: quickshellSkip }, () => {
+describe("the lock service with a real login check and a stand-in for the session lock", { concurrency: 4, skip: quickshellSkip }, () => {
   let dir;
   before(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-explorer-service-")); });
   after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  async function runService(name, steps, { pam = {}, commands = {}, edits = [], stack = denies, password = true } = {}, runs = 3) {
-    const home = path.join(dir, `${name}-${runs}`);
+  async function runService(name, steps, { pam = {}, commands = {}, edits = [], stack = denies, password = true, now = 0 } = {}) {
+    const home = path.join(dir, name);
     const pamDir = path.join(home, "pam");
     fs.mkdirSync(pamDir, { recursive: true });
     const addCheck = (id, body, text) => {
@@ -83,6 +82,8 @@ describe("the lock service with a real login check and a stand-in for the sessio
     const calls = path.join(home, "calls");
     fs.writeFileSync(calls, "");
     const tools = Object.fromEntries(desktopCommands.map((command) => [command, `#!/bin/bash\necho "${command} $*" >> '${calls}'\n${commands[command] || "exit 1"}\n`]));
+    // The claim check reads the time with `date +%s`; freezing it gives a claim a fixed age however slow the machine is.
+    if (now) tools.date = `#!/bin/bash\n[[ $* == +%s ]] && { echo ${now}; exit 0; }\nexec /usr/bin/date "$@"\n`;
     const pamContexts = (file) => [file, /^( *)config: "omarchy-lock-/gm, `$1configDirectory: "${pamDir}"\n$1config: "omarchy-lock-`];
     const result = await runProbe(serviceProbe(steps), [
       ...offscreenService,
@@ -99,9 +100,8 @@ describe("the lock service with a real login check and a stand-in for the sessio
       pamContexts("ServiceSecurityKey.qml"),
       ...edits,
     ], { commons: themedCommons, tools, files: standInSessionLock });
-    if (result.hung && runs > 1) return runService(name, steps, { pam, commands, edits, stack, password }, runs - 1);
     const lines = (file) => fs.existsSync(path.join(home, file)) ? fs.readFileSync(path.join(home, file), "utf8").split("\n").filter(Boolean) : [];
-    return { ...result, calls: lines("calls"), passwords: lines("passwords"), pins: lines("pins"), rounds: lines("rounds").length };
+    return { ...result, calls: lines("calls"), passwords: lines("passwords"), starts: lines("password.sh.starts"), pins: lines("pins"), rounds: lines("rounds").length };
   }
 
   for (const [label, name, stack] of [
@@ -127,14 +127,15 @@ describe("the lock service with a real login check and a stand-in for the sessio
   });
 
   test("a login check that never asks for the password is started again, and the typed password still opens the lock", async () => {
-    const { attempts, passwords, stuck } = await runService("hung", `
+    const { attempts, passwords, starts, stuck } = await runService("hung", `
     ${lockNow}
     { ready: ready, then: function() { type("correct horse"); enter() } },
     { ready: function() { seen.attempts = Math.max(seen.attempts || 0, svc.failedAttempts); return unlocked() }, then: function() {} },`, {
       edits: [["ServiceAuthentication.qml", "interval: 3000 *", "interval: 300 *"]],
       stack: (script) => `auth optional pam_exec.so quiet ${hangOnce(script)}\n${denies(script, "expose_authtok")}`,
     });
-    assert.deepEqual({ attempts, passwords, stuck }, { attempts: 0, passwords: ["correct horse"], stuck: undefined });
+    // The hung check ends by itself after ten seconds, so a second start (at least two) proves the service restarted it.
+    assert.deepEqual({ attempts, passwords, restarted: starts.length >= 2, stuck }, { attempts: 0, passwords: ["correct horse"], restarted: true, stuck: undefined });
   });
 
   test("a login check that goes away while the screen is locked counts one failure for one try", async () => {
@@ -221,15 +222,20 @@ describe("the lock service with a real login check and a stand-in for the sessio
       assert.deepEqual({ wakes, stuck }, { wakes: expected, stuck: undefined });
     });
 
+  // ServiceSessionLock.qml treats a claim as held while it is at most two seconds old.
+  const clock = 2000000000;
+  const claimAged = (seconds) => `echo other > "$claim"; touch -d @${clock - seconds} "$claim"; `;
   for (const [label, name, claim, expected] of [
     ["takes over a lock that a shell left behind", "orphan", "", true],
-    ["takes over a lock whose holder stopped a minute ago", "stale", "echo other > \"$claim\"; touch -d '1 minute ago' \"$claim\"; ", true],
-    ["leaves a lock alone that another copy still holds", "held", "echo other > \"$claim\"; ", false],
+    ["takes over a lock whose holder stopped a minute ago", "stale", claimAged(60), true],
+    ["takes over a lock whose holder stopped just over two seconds ago", "justStale", claimAged(3), true],
+    ["leaves a lock alone that another copy touched just now", "held", claimAged(0), false],
+    ["leaves a lock alone that another copy touched two seconds ago", "heldEdge", claimAged(2), false],
   ])
     test(`a shell that starts ${label}`, async () => {
       const { took, stuck } = await runService(name, `
     { ready: function() { return events.indexOf("${expected ? "secure=true" : "lock-held-elsewhere: waiting"}") >= 0 }, then: function() { seen.took = svc.lockRequested } },`,
-      { commands: { "omarchy-hyprland-session-locked": `claim="$XDG_RUNTIME_DIR/omarchy-lock-explorer.lock-held"; [ -s "$claim" ] || { ${claim || ":; "}}; exit 0` } });
+      { now: clock, commands: { "omarchy-hyprland-session-locked": `claim="$XDG_RUNTIME_DIR/omarchy-lock-explorer.lock-held"; [ -s "$claim" ] || { ${claim || ":; "}}; exit 0` } });
       assert.deepEqual({ took, stuck }, { took: expected, stuck: undefined });
     });
 
