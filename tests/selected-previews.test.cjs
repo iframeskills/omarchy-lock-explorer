@@ -40,9 +40,17 @@ Item {
   function selected() { return ex.selectedDesign.id }
   function shows(name) { return hosts[name].ready && hosts[name].designId === selected() }
   function behind() { return Object.keys(hosts).filter(function(name) { return !shows(name) }).sort() }
-  function browse(keys) {
+  function rest() {
+    Object.keys(hosts).forEach(function(name) {
+      var timer = hosts[name].restTimer
+      if (timer.running) { timer.stop(); timer.triggered() }
+    })
+  }
+  function caughtUp() { rest(); return behind().length === 0 }
+  function busy(ms) { for (var until = Date.now() + ms; Date.now() < until;) {} }
+  function browse(keys, busyMs) {
     builds = { panel: 0, side: 0, full: 0 }
-    keys.forEach(function(k) { key(k) })
+    keys.forEach(function(k) { key(k); busy(busyMs || 0) })
     return Object.assign({}, builds)
   }
   readonly property bool settled: !ex.revealTimer.running && ex.keyCatcher.activeFocus
@@ -66,13 +74,19 @@ ${steps}
 }
 `;
 
-const restLongerThanAnyPauseBetweenTwoKeys = ["SelectedLockHost.qml", "interval: 250\n", "interval: 1000\n"];
-const run = (steps) => runProbe(previewsProbe(steps), [...offscreenExplorer, restLongerThanAnyPauseBetweenTwoKeys],
+// The user rests only when a step calls rest(), never by the clock: QtTest
+// handles pending events after every key, and on a busy machine building the
+// designs between two keys can outlast any rest, which then fires inside a step.
+const restOnlyWhenAStepAsks = [
+  ["SelectedLockHost.qml", "  dormant: true\n", "  dormant: true\n  property alias restTimer: rest\n"],
+  ["SelectedLockHost.qml", "interval: 250\n", "interval: 3600000\n"],
+];
+const run = (steps) => runProbe(previewsProbe(steps), [...offscreenExplorer, ...restOnlyWhenAStepAsks],
   { commons: themedCommons, home: { "Own.qml": ownDesign }, tools: { "omarchy-shell": refuse, curl: refuse, "notify-send": refuse } });
 
 const openAs = (view) => `
     { ready: function() { return Object.keys(hosts).length === 3 }, then: function() { ex.requestedView = "${view}"; ex.open("{}") } },
-    { ready: function() { return settled && behind().length === 0 }, then: function() {`;
+    { ready: function() { return settled && caughtUp() }, then: function() {`;
 const keys = (key, count) => `[${Array(count).fill(`Qt.Key_${key}`).join(", ")}]`;
 
 describe("the previews of the selected design", { concurrency: true, skip: quickshellSkip }, () => {
@@ -82,7 +96,7 @@ describe("the previews of the selected design", { concurrency: true, skip: quick
         seen.during = browse(${keys(key, 10)})
         seen.behind = behind()
       } },
-      { ready: function() { return behind().length === 0 }, then: function() { seen.after = builds } },`);
+      { ready: function() { return caughtUp() }, then: function() { seen.after = builds } },`);
       const during = { panel: 0, side: 0, full: 0, [shown]: 10 };
       assert.deepEqual(seen, { during, behind: hidden, after: { panel: 1, side: 1, full: 1, [shown]: 10 } });
     });
@@ -93,10 +107,9 @@ describe("the previews of the selected design", { concurrency: true, skip: quick
         { ready: function() { return Object.keys(hosts).length === 3 }, then: function() {
           lockService.designId = "ring"
           ex.selectedIndex = 3
-          seen.since = Date.now()
+          rest()
         } },
-        { ready: function() { return Date.now() - seen.since > 1300 }, then: function() {
-          delete seen.since
+        { ready: function() { return true }, then: function() {
           seen.closed = Object.keys(hosts).filter(function(name) { return hosts[name].ready })
           ex.requestedView = "${view}"
           ex.open("{}")
@@ -104,34 +117,35 @@ describe("the previews of the selected design", { concurrency: true, skip: quick
           seen.showsActive = [selected(), shows("${shown}")]
           seen.behind = behind()
         } },
-        { ready: function() { return settled && behind().length === 0 }, then: function() { seen.after = builds } },`);
+        { ready: function() { return settled && caughtUp() }, then: function() { seen.after = builds } },`);
       assert.deepEqual(seen, {
         closed: [], opened: { panel: 0, side: 0, full: 0, [shown]: 1 }, showsActive: ["ring", true], behind: hidden, after: { panel: 1, side: 1, full: 1 },
       });
     });
 
-  test("the full preview shows the selected design at once when it opens straight after an arrow key, and keeps it when it closes", async () => {
-    const seen = await run(`${openAs("full")}
-      seen.opened = browse([Qt.Key_Right, Qt.Key_Space])
-      seen.full = [ex.fullPreview, shows("full")]
-      seen.moved = browse([Qt.Key_Right])
-      seen.next = shows("full")
-      seen.closed = browse([Qt.Key_Escape])
-      seen.panel = [ex.fullPreview, shows("panel"), shows("full")]
-    } },`);
-    assert.deepEqual(seen, {
-      opened: { panel: 1, side: 0, full: 1 }, full: [true, true],
-      moved: { panel: 0, side: 0, full: 1 }, next: true,
-      closed: { panel: 1, side: 0, full: 0 }, panel: [false, true, true],
+  for (const [pace, busyMs] of [["", 0], [", also when the shell is busy for over a second after each key", 1100]])
+    test(`the full preview shows the selected design at once when it opens straight after an arrow key, and keeps it when it closes${pace}`, async () => {
+      const seen = await run(`${openAs("full")}
+        seen.opened = browse([Qt.Key_Right, Qt.Key_Space], ${busyMs})
+        seen.full = [ex.fullPreview, shows("full")]
+        seen.moved = browse([Qt.Key_Right], ${busyMs})
+        seen.next = shows("full")
+        seen.closed = browse([Qt.Key_Escape], ${busyMs})
+        seen.panel = [ex.fullPreview, shows("panel"), shows("full")]
+      } },`);
+      assert.deepEqual(seen, {
+        opened: { panel: 1, side: 0, full: 1 }, full: [true, true],
+        moved: { panel: 0, side: 0, full: 1 }, next: true,
+        closed: { panel: 1, side: 0, full: 0 }, panel: [false, true, true],
+      });
     });
-  });
 
   test("the side panel and the full explorer show the selected design at once when one replaces the other after an arrow key", async () => {
     const seen = await run(`${openAs("full")}
       browse([Qt.Key_Right, Qt.Key_O])
       seen.side = [ex.sideView, shows("side")]
     } },
-    { ready: function() { return settled && behind().length === 0 }, then: function() {
+    { ready: function() { return settled && caughtUp() }, then: function() {
       browse([Qt.Key_Down, Qt.Key_O])
       seen.full = [ex.sideView, shows("panel")]
     } },`);
@@ -147,7 +161,7 @@ describe("the previews of the selected design", { concurrency: true, skip: quick
       ex.selectById("my-own")
       ex.sidePanel.reveal()
     } },
-    { ready: function() { return behind().length === 0 && (seen.drawn().every(function(name) { return name === "own" })) }, then: function() {
+    { ready: function() { return caughtUp() && (seen.drawn().every(function(name) { return name === "own" })) }, then: function() {
       seen.shown = seen.drawn()
       delete seen.drawn
     } },`);
