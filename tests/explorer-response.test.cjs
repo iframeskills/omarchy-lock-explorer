@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { closeSync, openSync } = require("node:fs");
 const { describe, test } = require("node:test");
-const { offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { offscreenExplorer, quickshellSkip, runProbe, stepLimitMs, themedCommons } = require("./quickshell-probe.cjs");
 
 const tapLimitMs = 100;
 const usableLimitMs = 1000;
@@ -68,6 +68,10 @@ Item {
     framesLeft = 2
     win.update()
   }
+  function giveUp(why) {
+    results.push({ name: step.name, ms: 0, upAfterPress: 0, ok: false, stuck: why })
+    console.warn("RESULT " + JSON.stringify({ steps: results }))
+  }
   function done(ms) {
     results.push({ name: step.name, ms: ms, upAfterPress: upAfterPress, ok: step.check() })
     pause.start()
@@ -84,14 +88,22 @@ Item {
   Timer {
     id: waitReady
     interval: 10; repeat: true
-    property int tries: 0
-    onTriggered: if (top.step.ready() || ++tries > 500) { stop(); tries = 0; top.act() }
+    property double since: 0
+    onRunningChanged: if (running) since = Date.now()
+    onTriggered: {
+      if (top.step.ready()) { stop(); top.act() }
+      else if (Date.now() - since > ${stepLimitMs}) { stop(); top.giveUp("never ready") }
+    }
   }
   Timer {
     id: lateCheck
     interval: 10; repeat: true
-    property int tries: 0
-    onTriggered: if (top.step.check() || ++tries > 500) { stop(); tries = 0; top.done(0) }
+    property double since: 0
+    onRunningChanged: if (running) since = Date.now()
+    onTriggered: {
+      if (top.step.check()) { stop(); top.done(0) }
+      else if (Date.now() - since > ${stepLimitMs}) { stop(); top.giveUp("result never came") }
+    }
   }
   Component.onCompleted: {
     var last = function() { return ex.designs.length - 1 }
@@ -146,7 +158,7 @@ function failedSteps(result) {
 async function isolatedBrowseRound() {
   const lock = openSync(__filename, "r");
   try {
-    execFileSync("flock", ["--exclusive", "--timeout", "90", "3"], { stdio: ["ignore", "ignore", "inherit", lock] });
+    execFileSync("flock", ["--exclusive", "--timeout", "600", "3"], { stdio: ["ignore", "ignore", "inherit", lock] });
     return await run(browse);
   } finally {
     closeSync(lock);
@@ -162,9 +174,9 @@ describe("the explorer", { skip: quickshellSkip }, () => {
     const passed = (results) => slow(results).length === 0 && builtByJump(results) === 0;
     const results = [];
     do results.push(await isolatedBrowseRound());
-    while (results.length < maxRounds && !passed(results));
-    t.diagnostic(`Best wall times in ms across ${results.length} round(s): ${JSON.stringify(Object.fromEntries(best(results)))}`);
+    while (results.length < maxRounds && failedSteps(results.at(-1)).length === 0 && !passed(results));
     for (const result of results) assert.deepEqual(failedSteps(result), []);
+    t.diagnostic(`Best wall times in ms across ${results.length} round(s): ${JSON.stringify(Object.fromEntries(best(results)))}`);
     assert.deepEqual(slow(results), [], "these took too long in every round, in ms");
     assert.equal(builtByJump(results), 0, "a jump must draw the grid before it builds the lock designs of the new cards");
     assert.ok(results.length === 1 || !passed(results.slice(0, -1)), `${results.length} rounds ran, but a round repeats only when all rounds before it were slow`);

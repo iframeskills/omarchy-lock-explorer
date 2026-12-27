@@ -5,11 +5,14 @@ const os = require("node:os");
 const path = require("node:path");
 
 const root = path.join(__dirname, "..");
-// How long a probe step waits for its condition before the probe reports it
-// stuck. A loaded machine takes seconds to read a design or build a page, so
-// the limit is wall-clock time, not a count of timer ticks, and stays below
-// the 30 s limit on the whole quickshell run so a stuck step still reports.
-const stepLimitMs = 20000;
+// Two independent deadlines, both in wall-clock time because a loaded machine
+// takes seconds to read a design or build a page: a step waits stepLimitMs
+// (40 s) for its condition before the probe reports it stuck, and runProbe
+// rejects with that partial result. The process is killed after
+// runLimitSeconds (120 s) however far it got, so a step begun after 80 s of
+// the run has less than 40 s left and can be killed with no result.
+const stepLimitMs = 40000;
+const runLimitSeconds = 120;
 // QML members for a probe that times an answer against a felt limit by wall
 // clock. answerStep(name, act) is a probe step: it times one try of act, keeps the
 // fastest in answers[name] and the count in tried[name], and puts itself back at
@@ -157,6 +160,9 @@ function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, files 
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
   for (const [name, source] of Object.entries(tools)) fs.writeFileSync(path.join(bin, name), source, { mode: 0o755 });
+  // On a noexec temp mount PATH skips the stand-ins and reaches the real desktop commands.
+  fs.writeFileSync(path.join(bin, ".runs"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  if (spawnSync(path.join(bin, ".runs")).status !== 0) { fs.rmSync(dir, { recursive: true, force: true }); throw new Error(`stand-in commands cannot run in ${bin}`); }
   fs.mkdirSync(path.join(shell, "Ui"));
   fs.writeFileSync(path.join(shell, "Ui", "BorderSurface.qml"), "import QtQuick\nRectangle {\n  property var borderSpec\n  property var padding\n  property real contentTopInset: 2\n  property real contentBottomInset: 2\n  property real contentLeftInset: 2\n  property real contentRightInset: 2\n}\n");
   const home = path.join(dir, "home");
@@ -175,7 +181,7 @@ function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, files 
   delete env.DISPLAY;
   delete env.QT_QPA_PLATFORMTHEME;
   return new Promise((resolve, reject) => {
-    const child = spawn("timeout", ["--kill-after=1", "30", "quickshell", "-p", path.join(shell, "shell.qml")], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("timeout", ["--kill-after=1", String(runLimitSeconds), "quickshell", "-p", path.join(shell, "shell.qml")], { env, stdio: ["ignore", "pipe", "pipe"] });
     const killGroup = () => { try { process.kill(-child.pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; } };
     let output = "";
     let result = null;
@@ -192,7 +198,8 @@ function runProbe(probe, edits = [], { commons = bareCommons, tools = {}, files 
     child.on("exit", killGroup);
     child.on("close", () => {
       fs.rmSync(dir, { recursive: true, force: true });
-      if (result) resolve(result);
+      if (result && result.stuck !== undefined) reject(new Error(`a probe step never came true: ${JSON.stringify(result)}`));
+      else if (result) resolve(result);
       else reject(new Error(`quickshell printed no result:\n${output.slice(-2000)}`));
     });
   });

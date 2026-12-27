@@ -47,11 +47,13 @@ Item {
     interval: 10; repeat: true
     onTriggered: {
       var step = top.queue[0]
-      if (step.until && !step.until() && Date.now() - top.stepAt < ${stepLimitMs}) return
-      top.stepAt = Date.now()
+      var waiting = step.until && !step.until()
+      if (waiting && Date.now() - top.stepAt >= ${stepLimitMs}) { stop(); top.seen.stuck = top.queue.length; console.warn("RESULT " + JSON.stringify(top.seen)); return }
+      if (waiting) return
       top.queue.shift()
       stop()
       step.run()
+      top.stepAt = Date.now()
       if (top.queue.length > 0) return start()
       console.warn("RESULT " + JSON.stringify(top.seen))
     }

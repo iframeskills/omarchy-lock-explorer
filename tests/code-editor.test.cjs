@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { describe, test } = require("node:test");
-const { answerClock, offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { answerClock, offscreenExplorer, quickshellSkip, runProbe, stepLimitMs, themedCommons } = require("./quickshell-probe.cjs");
 
 const tapLimitMs = 100;
 const refuse = "#!/bin/sh\nexit 1\n";
@@ -23,7 +23,7 @@ import "Count.js" as Count
 Item {
   id: rig
   property var seen: ({})
-  property int tries: 0
+  property double stepAt: Date.now()
   readonly property string home: Quickshell.env("HOME")
   readonly property var e: ex.editorView
   readonly property var code: ex.card.Window.activeFocusItem
@@ -71,13 +71,14 @@ ${steps}
     interval: 10; repeat: true
     onTriggered: {
       var stuck = !rig.steps[0].ready()
-      if (stuck && ++rig.tries < 1000) return
+      if (stuck && Date.now() - rig.stepAt < ${stepLimitMs}) return
       stop()
       if (stuck) {
         rig.seen.stuck = { left: rig.steps.length, editing: ex.editing, typing: typingIn(), shownPath: e ? e.shownPath : null, unreadable: e ? e.unreadable : null, built: Count.built, revision: lockService.designsRevision }
         rig.steps = []
       } else {
         rig.steps.shift().then()
+        rig.stepAt = Date.now()
       }
       if (rig.steps.length > 0) return start()
       console.warn("RESULT " + JSON.stringify(rig.seen))
@@ -97,6 +98,8 @@ const run = (steps, home = {}) => runProbe(editorProbe(steps), [
   ...offscreenExplorer,
   ["LockHost.qml", 'import "Designs.js" as Designs\n', 'import "Designs.js" as Designs\nimport "Count.js" as Count\n'],
   ["LockHost.qml", "  function attach(it) {", "  function attach(it) {\n    if (it.objectName) Count.add(it.objectName)"],
+  ["Editor.qml", 'import "designs"\n', 'import "designs"\nimport "Count.js" as Count\n'],
+  ["Editor.qml", "    onLoaded: {\n", '    onLoaded: {\n      Count.add("load")\n'],
 ], { commons: themedCommons, files: { "Count.js": counter }, home: { "One.qml": design("first"), "Two.qml": design("second"), ...home },
   tools: { "omarchy-shell": refuse, curl: refuse, "notify-send": refuse } });
 
@@ -142,9 +145,10 @@ describe("the code editor", { concurrency: true, skip: quickshellSkip }, () => {
   test("a change from outside does not replace text that is not saved yet", async () => {
     const seen = await run(`${openOne}
       type("draft")
+      seen.loadsBefore = Count.of("load")
       file("One").setText(saved("One").replace('"first"', '"outside"'))
     } },
-    { ready: function() { return quiet() }, then: function() { seen.kept = [code.text.indexOf("draft"), e.dirty, lockService.designsRevision] } },`);
+    { ready: function() { return Count.of("load") > seen.loadsBefore && quiet() }, then: function() { delete seen.loadsBefore; seen.kept = [code.text.indexOf("draft"), e.dirty, lockService.designsRevision] } },`);
     assert.deepEqual(seen, { kept: [0, true, 1] });
   });
 

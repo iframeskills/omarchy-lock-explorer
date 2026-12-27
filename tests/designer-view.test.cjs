@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { describe, test } = require("node:test");
 const { loadLibrary } = require("./js-library.cjs");
-const { answerClock, offscreenExplorer, quickshellSkip, runProbe, themedCommons } = require("./quickshell-probe.cjs");
+const { answerClock, offscreenExplorer, quickshellSkip, runProbe, stepLimitMs, themedCommons } = require("./quickshell-probe.cjs");
 
 const root = path.join(__dirname, "..");
 const D = loadLibrary(path.join(root, "Designer.js"));
@@ -18,7 +18,7 @@ import "Designer.js" as Layout
 Item {
   id: rig
   property var seen: ({})
-  property int tries: 0
+  property double stepAt: Date.now()
   readonly property var d: ex.designerView
   Explorer { id: ex }
   TestEvent { id: input }
@@ -61,13 +61,14 @@ ${steps}
     interval: 10; repeat: true
     onTriggered: {
       var stuck = !rig.steps[0].ready()
-      if (stuck && ++rig.tries < 1000) return
+      if (stuck && Date.now() - rig.stepAt < ${stepLimitMs}) return
       stop()
       if (stuck) {
         rig.seen.stuck = rig.steps.length
         rig.steps = []
       } else {
         rig.steps.shift().then()
+        rig.stepAt = Date.now()
       }
       if (rig.steps.length > 0) return start()
       console.warn("RESULT " + JSON.stringify(rig.seen))
@@ -107,8 +108,9 @@ describe("the visual designer", { concurrency: true, skip: quickshellSkip }, () 
       { ready: function() { return d.nodes.length === 6 && d.stage.rectOf(5).w > 0 }, then: function() {
         seen.added = kinds()
         seen.picked = d.primary.kind
+        var fromY = d.primary.dy
         key(Qt.Key_Right); key(Qt.Key_Right); key(Qt.Key_Down, Qt.ShiftModifier)
-        seen.nudged = [d.primary.dx, d.primary.dy]
+        seen.nudged = [d.primary.dx, d.primary.dy - fromY]
         d.setProp("text", "Hello")
         key(Qt.Key_Z, Qt.ControlModifier)
         seen.undone = d.nodes[5].spec.text
@@ -120,7 +122,7 @@ describe("the visual designer", { concurrency: true, skip: quickshellSkip }, () 
         key(Qt.Key_S, Qt.ControlModifier)
       } },
       { ready: function() { return !d.dirty }, then: function() { var doc = saved(); seen.saved = [doc.nodes.length, doc.nodes[5].spec.text, doc.nodes[5].dx] } },`);
-    assert.deepEqual(seen, { added: "wallpaper clock date password status label", picked: "label", nudged: [2, seen.nudged[1]], undone: "Locked", unmoved: 0,
+    assert.deepEqual(seen, { added: "wallpaper clock date password status label", picked: "label", nudged: [2, 10], undone: "Locked", unmoved: 0,
       redone: ["Hello", 2], unsaved: true, saved: [6, "Hello", 2] });
   });
 
