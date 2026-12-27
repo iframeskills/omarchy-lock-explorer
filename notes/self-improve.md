@@ -877,6 +877,25 @@ An older test failed once there, at a load of about 170, because a tap in a larg
 At 40 runs at a time and a load above 250, probes reached their limit of 30 s, which is an overload of the machine.
 No test was removed.
 
+## 36. The preview build counts no longer depend on the speed of the machine
+
+| Measure | Before | After |
+|---|---|---|
+| Failures of the full preview test with the shell busy for 1.1 s after each arrow key, in 5 runs | 5 | 0 |
+| Time of each of the 7 older tests of the file, run alone at a load of about 50 | 1.5 to 2.8 s | 0.5 to 1.2 s |
+
+The full preview test of change 29 counted a build of the hidden side preview in 2 of 50 runs at a load of 57 to 195.
+Its probe made the rest of a hidden preview 1 s, and assumed that the keys of one step come faster than that.
+QtTest handles the waiting events after every key, and on that machine the designs between two keys took over a second to build, so the rest ended inside the step.
+
+The probe now decides when the user rests.
+In the tests the rest of a hidden preview lasts an hour, and a step that waits for the hidden previews ends their rest first, as 250 ms without a new selection does in the product.
+No test waits for a rest of 1 s any more, so each test takes less time.
+The full preview test also runs with the shell busy for 1.1 s after each arrow key, which costs 2.2 s of processor time.
+With the rest of 1 s, that run fails every time.
+The product did not change.
+No test was removed.
+
 ## Open measurements
 
 - The full explorer opens on the wrong design when some designs are in use, and this is a defect, not a speed cost.
