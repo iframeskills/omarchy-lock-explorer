@@ -111,9 +111,9 @@ describe("the previews of the selected design", { concurrency: true, skip: quick
         { ready: function() { return Object.keys(hosts).length === 3 }, then: function() {
           lockService.designId = "ring"
           ex.selectedIndex = 3
-          rest()
         } },
         { ready: function() { return true }, then: function() {
+          rest()
           seen.closed = Object.keys(hosts).filter(function(name) { return hosts[name].ready })
           ex.requestedView = "${view}"
           ex.open("{}")
