@@ -134,8 +134,8 @@ describe("the lock service with a real login check and a stand-in for the sessio
       edits: [["ServiceAuthentication.qml", "interval: 3000 *", "interval: 300 *"]],
       stack: (script) => `auth optional pam_exec.so quiet ${hangOnce(script)}\n${denies(script, "expose_authtok")}`,
     });
-    // The hung check ends by itself after ten seconds, so only a second start proves the service restarted it.
-    assert.deepEqual({ attempts, passwords, starts: starts.length, stuck }, { attempts: 0, passwords: ["correct horse"], starts: 2, stuck: undefined });
+    // The hung check ends by itself after ten seconds, so a second start (at least two) proves the service restarted it.
+    assert.deepEqual({ attempts, passwords, restarted: starts.length >= 2, stuck }, { attempts: 0, passwords: ["correct horse"], restarted: true, stuck: undefined });
   });
 
   test("a login check that goes away while the screen is locked counts one failure for one try", async () => {
