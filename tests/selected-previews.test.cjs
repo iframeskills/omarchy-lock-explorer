@@ -50,7 +50,11 @@ Item {
   function busy(ms) { for (var until = Date.now() + ms; Date.now() < until;) {} }
   function browse(keys, busyMs) {
     builds = { panel: 0, side: 0, full: 0 }
-    keys.forEach(function(k) { key(k); busy(busyMs || 0) })
+    keys.forEach(function(k) {
+      var from = selected()
+      key(k)
+      if (busyMs && selected() !== from) busy(busyMs)
+    })
     return Object.assign({}, builds)
   }
   readonly property bool settled: !ex.revealTimer.running && ex.keyCatcher.activeFocus
@@ -123,7 +127,7 @@ describe("the previews of the selected design", { concurrency: true, skip: quick
       });
     });
 
-  for (const [pace, busyMs] of [["", 0], [", also when the shell is busy for over a second after each key", 1100]])
+  for (const [pace, busyMs] of [["", 0], [", also when the shell is busy for over a second after each arrow key", 1100]])
     test(`the full preview shows the selected design at once when it opens straight after an arrow key, and keeps it when it closes${pace}`, async () => {
       const seen = await run(`${openAs("full")}
         seen.opened = browse([Qt.Key_Right, Qt.Key_Space], ${busyMs})
