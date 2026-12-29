@@ -8,6 +8,15 @@ This repo is my own copy of the code, based on [SirJul1337's Lock Screen Explore
 
 ![The explorer browsing designs and opening a full screen preview](media/explorer.gif)
 
+- **Designs** from minimal to animated, typing-reactive, drawn by Omarchy's own ttfx, and video clips that play as you unlock
+- **Security key, fingerprint and face unlock** next to the password
+- **A visual designer** for your own layouts, or write the QML yourself
+- **Unlock animations** that fade, zoom or rise the lock screen away
+- **A matching boot screen** for the disk decryption prompt
+- **Multi-monitor aware**, with a clock-only screen on the others, and a 12-hour clock option
+- **In your language**, with reduce motion, a larger size and wallpaper blur and dim for every design
+- **Search and favorites** in the explorer, and a built-in check for anything missing from an install
+
 ## Install
 
 ```sh
@@ -17,8 +26,38 @@ omarchy-shell lock explore
 
 `extras/doctor.sh` suggests the upstream address (SirJul1337's repository) when the plugin is missing. Use the address above to get this copy.
 
-The designs are listed in `Designs.js` and shown in the explorer. Press `?` in the explorer for its keys;
-every setting has its help line under it in Settings; the `omarchy-shell lock` commands are the functions in `ServiceIpc.qml`.
+Show off the one you ended up with, or one you built, in [Show your lock screen](https://github.com/SirJul1337/omarchy-lock-explorer/discussions/32).
+
+On a new install `omarchy-shell lock explore` opens the side panel, which starts with a short tour:
+finish or skip it, then press `O` for the full explorer, where `?` lists every key. Every setting
+has its help line under it in Settings.
+
+## Designs
+
+Examples; `Designs.js` is the full list (it also has Ticket, Marquee and Meridian, which have
+no picture here).
+
+<table>
+<tr><td align="center"><img src="media/designs/card.jpg" width="200" alt="Greeting Card"><br><sub>Greeting Card</sub></td><td align="center"><img src="media/designs/classic.jpg" width="200" alt="Classic"><br><sub>Classic</sub></td><td align="center"><img src="media/designs/editorial.jpg" width="200" alt="Editorial"><br><sub>Editorial</sub></td><td align="center"><img src="media/designs/zen.jpg" width="200" alt="Zen"><br><sub>Zen</sub></td></tr>
+<tr><td align="center"><img src="media/designs/split.jpg" width="200" alt="Split"><br><sub>Split</sub></td><td align="center"><img src="media/designs/terminal.jpg" width="200" alt="Terminal"><br><sub>Terminal</sub></td><td align="center"><img src="media/designs/ring.jpg" width="200" alt="Ring"><br><sub>Ring</sub></td><td align="center"><img src="media/designs/poster.jpg" width="200" alt="Poster"><br><sub>Poster</sub></td></tr>
+<tr><td align="center"><img src="media/designs/dock.jpg" width="200" alt="Dock"><br><sub>Dock</sub></td><td align="center"><img src="media/designs/aurora.jpg" width="200" alt="Aurora"><br><sub>Aurora</sub></td><td align="center"><img src="media/designs/analog.jpg" width="200" alt="Analog"><br><sub>Analog</sub></td><td align="center"><img src="media/designs/flip.jpg" width="200" alt="Flip"><br><sub>Flip</sub></td></tr>
+<tr><td align="center"><img src="media/designs/island.jpg" width="200" alt="Island"><br><sub>Island</sub></td><td align="center"><img src="media/designs/cinema.jpg" width="200" alt="Cinema"><br><sub>Cinema</sub></td><td align="center"><img src="media/designs/sheet.jpg" width="200" alt="Sheet"><br><sub>Sheet</sub></td><td align="center"><img src="media/designs/neon.jpg" width="200" alt="Neon"><br><sub>Neon</sub></td></tr>
+<tr><td align="center"><img src="media/designs/calendar.jpg" width="200" alt="Calendar"><br><sub>Calendar</sub></td><td align="center"><img src="media/designs/frame.jpg" width="200" alt="Frame"><br><sub>Frame</sub></td><td align="center"><img src="media/designs/dayline.jpg" width="200" alt="Dayline"><br><sub>Dayline</sub></td><td align="center"><img src="media/designs/profile.jpg" width="200" alt="Profile"><br><sub>Profile</sub></td></tr>
+<tr><td align="center"><img src="media/designs/weather.jpg" width="200" alt="Weather"><br><sub>Weather</sub></td><td align="center"><img src="media/designs/music.jpg" width="200" alt="Music"><br><sub>Music</sub></td><td align="center"><img src="media/designs/system.jpg" width="200" alt="System"><br><sub>System</sub></td><td align="center"><img src="media/designs/rain.jpg" width="200" alt="Rain"><br><sub>Rain</sub></td></tr>
+<tr><td align="center"><img src="media/designs/motion.jpg" width="200" alt="Motion"><br><sub>Motion</sub></td><td align="center"><img src="media/designs/pond.jpg" width="200" alt="Pond"><br><sub>Pond</sub></td><td align="center"><img src="media/designs/constellation.jpg" width="200" alt="Constellation"><br><sub>Constellation</sub></td><td align="center"><img src="media/designs/sparks.jpg" width="200" alt="Sparks"><br><sub>Sparks</sub></td></tr>
+<tr><td align="center"><img src="media/designs/storm.jpg" width="200" alt="Storm"><br><sub>Storm</sub></td><td align="center"><img src="media/designs/eyes.jpg" width="200" alt="Eyes"><br><sub>Eyes</sub></td><td align="center"><img src="media/designs/river.jpg" width="200" alt="River"><br><sub>River</sub></td></tr>
+<tr><td align="center"><img src="media/designs/cipher.jpg" width="200" alt="Cipher"><br><sub>Cipher</sub></td><td align="center"><img src="media/designs/ember.jpg" width="200" alt="Ember"><br><sub>Ember</sub></td><td align="center"><img src="media/designs/synthwave.jpg" width="200" alt="Synthwave"><br><sub>Synthwave</sub></td><td align="center"><img src="media/designs/etch.jpg" width="200" alt="Etch"><br><sub>Etch</sub></td></tr>
+<tr><td align="center"><img src="media/designs/bounce.jpg" width="200" alt="Bounce"><br><sub>Bounce</sub></td><td align="center"><img src="media/designs/digital.jpg" width="200" alt="Digital"><br><sub>Digital</sub></td><td align="center"><img src="media/designs/spotlight.jpg" width="200" alt="Spotlight"><br><sub>Spotlight</sub></td><td align="center"><img src="media/designs/fireworks.jpg" width="200" alt="Fireworks"><br><sub>Fireworks</sub></td></tr>
+<tr><td align="center"><img src="media/designs/vhs.jpg" width="200" alt="VHS"><br><sub>VHS</sub></td><td align="center"><img src="media/designs/horizon.jpg" width="200" alt="Event Horizon"><br><sub>Event Horizon</sub></td><td align="center"><img src="media/designs/orbit.jpg" width="200" alt="Orbit"><br><sub>Orbit</sub></td><td align="center"><img src="media/designs/screensaver.jpg" width="200" alt="Screensaver"><br><sub>Screensaver</sub></td></tr>
+<tr><td align="center"><img src="media/designs/forge.jpg" width="200" alt="Forge"><br><sub>Forge</sub></td><td align="center"><img src="media/designs/mainframe.jpg" width="200" alt="Mainframe"><br><sub>Mainframe</sub></td><td align="center"><img src="media/designs/beacon.jpg" width="200" alt="Beacon"><br><sub>Beacon</sub></td><td align="center"><img src="media/designs/supernova.jpg" width="200" alt="Supernova"><br><sub>Supernova</sub></td></tr>
+<tr><td align="center"><img src="media/designs/binary.jpg" width="200" alt="Binary"><br><sub>Binary</sub></td><td align="center"><img src="media/designs/tracking.jpg" width="200" alt="Tracking"><br><sub>Tracking</sub></td><td align="center"><img src="media/designs/login.jpg" width="200" alt="Login"><br><sub>Login</sub></td><td align="center"><img src="media/designs/keycode.jpg" width="200" alt="Keycode"><br><sub>Keycode</sub></td></tr>
+<tr><td align="center"><img src="media/designs/core.jpg" width="200" alt="Core"><br><sub>Core</sub></td><td align="center"><img src="media/designs/panel.jpg" width="200" alt="Panel"><br><sub>Panel</sub></td><td align="center"><img src="media/designs/statusline.jpg" width="200" alt="Statusline"><br><sub>Statusline</sub></td><td align="center"><img src="media/designs/blueprint.jpg" width="200" alt="Blueprint"><br><sub>Blueprint</sub></td></tr>
+<tr><td align="center"><img src="media/designs/ghosts.jpg" width="200" alt="Ghosts"><br><sub>Ghosts</sub></td><td align="center"><img src="media/designs/cobweb.jpg" width="200" alt="Cobweb"><br><sub>Cobweb</sub></td><td align="center"><img src="media/designs/receipt.jpg" width="200" alt="Receipt"><br><sub>Receipt</sub></td><td align="center"><img src="media/designs/metro.jpg" width="200" alt="Metro"><br><sub>Metro</sub></td></tr>
+<tr><td align="center"><img src="media/designs/seismograph.jpg" width="200" alt="Seismograph"><br><sub>Seismograph</sub></td></tr>
+</table>
+
+Cipher through Statusline are drawn by `ttfx`, the terminal text effects Omarchy ships.
+Ghosts and Cobweb are seasonal: they keep their own colors instead of the theme's.
 
 ## Install details
 
@@ -32,30 +71,72 @@ stock lock screen, see [Remove](#remove): Omarchy does not always switch its own
 
 ## Usage
 
-Nothing is added to the app launcher or the Omarchy menu on install: a plugin cannot run anything
-when it is installed, so it is a choice you make once, with "Omarchy menu" in Settings or by hand
-(`--remove` takes both entries out again):
+The app launcher and Omarchy menu entries are a choice you make once ("Omarchy menu" in Settings,
+or `extras/install.sh`, `--remove` to undo): a plugin cannot run anything when it is installed, so
+nothing is added on install. The bar icon is different: the first start adds it to the bar by
+itself, and *Bar icon* under System in Settings takes it off again.
 
-```sh
-~/.config/omarchy/plugins/io.github.sirjul1337.lock-explorer/extras/install.sh
-omarchy-shell lock setMenuEntry on   # or off
+Optional keybinding for `~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + SHIFT + L", "Lock screen explorer", "omarchy-shell lock explore")
 ```
 
-The bar icon is a choice for the same reason (*Bar icon* under System in Settings).
-
-The selected design, the avatar, the unlock animation and the boot screen setting are saved on
-the plugin entry in `~/.config/omarchy/shell.json`, with a copy in
+The settings are saved on the plugin entry in `~/.config/omarchy/shell.json`, with a copy in
 `~/.config/omarchy/lock-explorer.json`. Omarchy drops a plugin's entry when the plugin is
 removed, so the copy is what brings every setting back after removing and adding the plugin
 again. Delete that file too if you want to start over from the defaults.
+
+### Commands
+
+A reference for the main ones; the full set is the functions in `ServiceIpc.qml`.
+
+```sh
+omarchy-shell lock explorePanel          # the side panel, regardless of the Opens as setting
+omarchy-shell lock exploreFull           # the full explorer
+omarchy-shell lock openAs
+omarchy-shell lock setOpenAs panel       # or full: what `explore` opens first
+omarchy-shell lock barIcon
+omarchy-shell lock setBarIcon on         # the lock in the bar, or off
+omarchy-shell lock designs
+omarchy-shell lock design
+omarchy-shell lock setDesign zen
+omarchy-shell lock setDesignForAll zen        # for every theme, forgetting the per-theme picks
+omarchy-shell lock previewDesign split   # you can type in the preview
+omarchy-shell lock previewFail           # show the failure state in the preview
+omarchy-shell lock hidePreview
+omarchy-shell lock monitors
+omarchy-shell lock setInputMonitor DP-1  # or "all"
+omarchy-shell lock avatar
+omarchy-shell lock pickAvatar            # the file dialog, same as A in the explorer
+omarchy-shell lock setAvatar ~/me.png
+omarchy-shell lock clearAvatar           # back to the initial
+omarchy-shell lock resetAvatar           # back to whatever is found automatically
+omarchy-shell lock unlockAnimation
+omarchy-shell lock setUnlockAnimation fade   # none (default), fade, zoom or rise
+omarchy-shell lock setUnlockDuration 600     # milliseconds, 0-2000, 400 by default
+omarchy-shell lock previewUnlock             # play it on an open preview
+omarchy-shell lock clockFormat
+omarchy-shell lock setClockFormat 12   # or 24
+omarchy-shell lock menuEntry
+omarchy-shell lock setMenuEntry on     # launcher + Omarchy menu entries, or off
+omarchy-shell lock boot
+omarchy-shell lock setBoot follow            # stock, follow, or a design id with a twin
+omarchy-shell lock followTheme
+omarchy-shell lock setFollowTheme on         # remember a design per theme and switch with it
+omarchy-shell lock rotateDesigns
+omarchy-shell lock setRotateDesigns lock     # off, lock or day: the favorites take turns
+omarchy-shell lock ownerMessage
+omarchy-shell lock setOwnerMessage "If found, call +45 ..."   # empty clears it
+```
 
 ### Face unlock
 
 With face unlock set up (`pam_facelock`, the `omarchy-lock-face` PAM config with a model
 enrolled), the default *Face unlock starts* is **On wake**: it scans when the display comes back
 on, not when you lock the screen while sitting in front of it, so locking cannot recognise you and
-let you straight back in. The camera is only used behind a lock screen that is actually on: when
-the display blanks the scan stops and the camera is released, and a result from a scan the
+let you straight back in. Activity on a screen that stayed lit can still start a scan. The camera
+is only used behind a lock screen that is actually on: when the display blanks the scan stops and the camera is released, and a result from a scan the
 blanking cut short is ignored.
 
 ### Security key
@@ -70,7 +151,8 @@ The key gets its own PAM service on purpose. A `pam_u2f.so` line in `omarchy-loc
 send every mistyped password to the key as a PIN attempt, and a key locks itself out after eight
 of those. So the password field is inert while pam_u2f is actually waiting for a touch, and
 nothing you type then can reach the key. Press Enter to ask for another go: a failed attempt can
-cost a PIN retry, so nothing retries on its own. After three PIN attempts in one lock the screen
+cost a PIN retry, so a submitted PIN is never retried on its own (a touch-only round can restart).
+Tab goes back from the key to the password. After three PIN attempts in one lock the screen
 stops offering the key and asks for the password: the key itself refuses further PINs at that
 point until it is replugged, and the rest of its retries are not the lock screen's to spend.
 
@@ -87,7 +169,8 @@ lock screen instead, and the fade goes straight into it. The lock screen is held
 duration of the animation, so keep it short.
 
 While the display is blanked the password field is inert: a key press or the pointer wakes the
-screen and nothing else, so the keys that switched it on never end up in the password.
+screen and nothing else, so the keys that switched it on never end up in the password. Input stays
+blocked for a moment after the wake (*Ignore keys after waking for* in Settings).
 
 For an HDMI setup that fails to wake after DPMS, you can instead keep displays powered
 **only while HDMI is present**. Add `"keepDisplaysOnWithHdmi": true` to this plugin's
@@ -113,22 +196,19 @@ On a monitor that does this every time, pick **Never** under *Blank the display 
 ## Boot screen (drive decryption)
 
 The screen that asks for your disk passphrase at first boot is Plymouth, not the shell, so it
-normally stays the stock Omarchy one no matter which design you pick. Designs with a boot twin
-under `plymouth/` (the ones marked `boot: true` in `Designs.js`: Terminal, Storm, Eyes and River)
-can style it too. Press `B` in the explorer and pick "Match lock screen" to keep it in sync with
-your lock design, pick a specific design to pin it, or "Untouched" to restore the stock one.
+normally stays the stock Omarchy one no matter which design you pick. Designs with a boot twin under `plymouth/` (the ones marked
+`boot: true` in `Designs.js`: Terminal, Storm, Eyes and River) can style it too. Press `B` in the explorer, choose "Follow my lock screen",
+a specific design or "Untouched" (the stock screen), then press **Apply**: choosing alone leaves
+the old theme on disk.
 
-The boot screen fails safe: a broken theme drops Plymouth to its plain text prompt, and the
-boot itself is never touched.
+Applying generates a Plymouth theme from your current Omarchy theme colors. Colors are baked in at
+apply time, so re-apply after switching Omarchy theme (the explorer offers this automatically).
+Snapshot boot entries never see the addon, so rollbacks always show the stock theme. A broken
+theme drops Plymouth to its plain text prompt.
 
-Applying generates a Plymouth theme from your current Omarchy theme colors and ships it as a
-systemd-stub initrd addon on the EFI partition (`omarchy_linux*.efi.extra.d/`, one per
-installed kernel), which the boot stub layers over the boot image: one small file write, no
-initramfs rebuild. Colors are baked into the addon at apply time, so re-apply after switching
-Omarchy theme (the explorer offers this automatically). "Untouched" deletes the addon and the
-stock screen is back. Snapshot boot entries never see the addon, so rollbacks always show the
-stock theme. Systems that don't boot Omarchy's UKI keep the old bake-and-rebuild path
-automatically.
+Applying and restoring run as root through `pkexec` and change system files: per-kernel initrd
+addons on the EFI partition, the system Plymouth theme and its systemd override, possibly Limine
+colors, and on restore an initramfs rebuild. See `plymouth/install-root.sh` for exactly what.
 
 The twins are honest ports, not screenshots. Clocks and live data can't come along (Plymouth has
 no clock and boots before the network), which is why not every design has a twin.
@@ -151,12 +231,14 @@ code by hand and the next save from the designer overwrites it**, so pick one: "
 designer toolbar moves a design over to the code editor for good.
 
 Every piece holds on to a corner, an edge or the middle of the screen and keeps its distance from
-there, so a design made on one screen still looks right on another.
+there, so a design made on one screen still looks right on another. `D` in the explorer (or
+"+ New design" in the sidebar) opens it; `N` starts a code design from `extras/lock-designs/MyDesign.qml`.
 
 ## Your own designs
 
-Press `C` on a design in the explorer to copy it to `~/.config/omarchy/lock-designs/` and open
-the editor, or drop `.qml` files in that folder yourself. Keep the
+Press `C` on a built-in design in the explorer to copy it to `~/.config/omarchy/lock-designs/` and
+open the editor (on a design of your own it edits that file in place), or drop `.qml` files in
+that folder yourself. Keep the
 `import "../plugins/io.github.sirjul1337.lock-explorer/designs"` line, that is where
 `DesignBase`, `PasswordField`, `LockInput`, `Wallpaper` and `Avatar` come from.
 
@@ -165,22 +247,31 @@ into the password field and can run programs as you. Treat a design file from so
 script from someone else, and read it before you drop it in. What a design cannot do is end the
 lock: only a correct password, fingerprint, face or security key does that.
 
+Designs render their clock through `lock.clock("HH:mm")`, not `Qt.formatTime`, so the 12-hour
+setting reaches them. `lock.tr("Press Enter to unlock")` gives translated text and
+`lock.date("dddd d MMMM")` a date in the lock screen's language; the lock screen's strings are in
+`designs/StringsData.js`, the explorer's in `explorer-strings/`. A design gets its state
+(`passwordText`, `failureMessage`, `now`, `userName` and more) from `DesignBase`; use
+`PasswordField` or `LockInput` for the input and `Avatar { lock: lock }` for the profile picture.
+The designer's Custom QML piece sees the same `lock` object.
+
 To add a design to the plugin itself, copy one of the files in `designs/`, add it to
 `Designs.js`, run `omarchy restart shell`.
 
 A clip design's first frame holds while locked and the video plays through as the unlock, so a
-clip that ends on your wallpaper looks best. "Unlock video ends as your wallpaper" in Settings
-makes any clip end seamlessly by setting the clip's last frame as the session background
-(`omarchy-theme-bg-set`) when the video hands the screen back.
+clip that ends on your wallpaper looks best.
 
 ## Remove
 
+Remove the optional launcher entry first, while the script still exists, then the plugin:
+
 ```sh
+~/.config/omarchy/plugins/io.github.sirjul1337.lock-explorer/extras/install.sh --remove
 omarchy plugin remove --yes io.github.sirjul1337.lock-explorer
 omarchy plugin enable omarchy.lock
 ```
 
-The second line matters. Omarchy switches its own lock screen off while this plugin is enabled,
+The last line matters. Omarchy switches its own lock screen off while this plugin is enabled,
 and after disabling or removing the plugin it can leave it off: it says "Restored omarchy.lock"
 and still nothing answers `omarchy-shell lock`, so nothing locks the screen. `omarchy plugin
 enable omarchy.lock` brings the built-in one back; the same goes for `omarchy plugin disable`.
@@ -189,13 +280,13 @@ enable omarchy.lock` brings the built-in one back; the same goes for `omarchy pl
 inside `~/.config/omarchy/plugins/`. Delete it or move it elsewhere before installing the plugin
 again, or the shell may load the old copy instead of the new one. Your own designs in
 `~/.config/omarchy/lock-designs/` are left alone, delete that folder if you want them gone.
-The optional launcher entry from `extras/install.sh` can be removed with `extras/install.sh --remove`.
 
 ## Troubleshooting
 
 Start with the check that ships with the plugin. It looks at the install, prints the fix next to
-anything wrong, and works even when the explorer will not open. If you open an issue, paste its
-output into it.
+anything wrong, and works even when the explorer will not open. `doctor.sh --fix` also moves a
+second copy of the plugin out of the plugins folder (nothing is deleted) and switches Omarchy's own
+lock back on when neither is. If you open an issue, paste its output into it.
 
 ```sh
 bash ~/.config/omarchy/plugins/io.github.sirjul1337.lock-explorer/extras/doctor.sh
@@ -204,8 +295,7 @@ bash ~/.config/omarchy/plugins/io.github.sirjul1337.lock-explorer/extras/doctor.
 A broken design can never lock you out: if the selected design fails to load (a custom design
 with a typo, say), the lock screen falls back to Classic, and if even that fails a plain
 built-in password field takes over, so the password always works. If the whole shell ever
-misbehaves, switch to a console with Ctrl+Alt+F3, log in, and run `omarchy restart shell` (or
-`omarchy plugin remove io.github.sirjul1337.lock-explorer`).
+misbehaves, switch to a console with Ctrl+Alt+F3, log in, and run `omarchy restart shell`. To drop the plugin, follow [Remove](#remove) in full, including its last line.
 
 ## Dependencies
 
@@ -220,22 +310,18 @@ omarchy pkg add qt6-multimedia && omarchy restart shell
 
 Stock Omarchy also ships Qt without a WebP decoder, so `.webp` wallpapers need `qt6-imageformats`.
 
-Beyond that, nothing outside Omarchy 4 itself, except the Weather design, which runs `curl` to
-fetch `https://wttr.in` (the same service and location file as the Omarchy weather widget). No
-other design makes network requests. The plugin reads `~/.config/omarchy/shell.json` and writes
-only its own entry in it, plus files you create yourself under `~/.config/omarchy/lock-designs/`.
+Beyond that, nothing outside Omarchy 4 itself, except the Weather design and the designer's Weather piece, which run `curl` to
+fetch `https://wttr.in` with the location from Omarchy's weather settings. The plugin reads
+`~/.config/omarchy/shell.json` and writes its own entry in it, its settings backup, your designs,
+clips and components under `~/.config/omarchy/`, and the bar layout when it adds the bar icon.
 Avatar images are read where they are, nothing is copied.
 
 Setting a boot screen uses tools Omarchy already ships (`magick`, `fc-match`, `pkexec`, `cpio`
-and binutils' `objcopy`/`objdump` for the addon) and writes one file,
-`/boot/EFI/Linux/omarchy_linux.efi.extra.d/omarchy-lock-explorer.addon.efi`, plus the
-applied-state marker `~/.local/state/omarchy/lock-explorer-boot`. On systems without Omarchy's
-UKI boot the legacy path bakes the theme into `/usr/share/plymouth/themes/omarchy-boot/` with
-`plymouth-set-default-theme` and an initramfs rebuild instead. Behind the password prompt, root
-takes the theme as one archive, accepts only PNG images, the theme's script and its own name
-marker, writes the `.plymouth` file itself (always the `script` plugin) and builds the addon
-itself; nothing runs as root without asking. The optional `extras/boot-vm-test.sh` and
-`extras/addon-vm-test.sh` need the QEMU packages listed above and never touch the host.
+and binutils' `objcopy`/`objdump`); what it writes is in `plymouth/install-root.sh`. Behind the
+password prompt, root takes the theme as one archive, accepts only PNG images, the theme's script
+and its own name marker, writes the `.plymouth` file itself (always the `script` plugin) and builds
+the addon itself. The optional `extras/boot-vm-test.sh` and `extras/addon-vm-test.sh` need the QEMU
+packages listed above and never touch the host.
 
 ## Credits
 
