@@ -208,7 +208,8 @@ theme drops Plymouth to its plain text prompt.
 
 Applying and restoring run as root through `pkexec` and change system files: per-kernel initrd
 addons on the EFI partition, the system Plymouth theme and its systemd override, possibly Limine
-colors, and on restore an initramfs rebuild. See `plymouth/install-root.sh` for exactly what.
+colors. Applying on a system without Omarchy's UKI kernel image or addon stub, and restoring, can
+also rebuild the initramfs. See `plymouth/install-root.sh` for exactly what.
 
 The twins are honest ports, not screenshots. Clocks and live data can't come along (Plymouth has
 no clock and boots before the network), which is why not every design has a twin.
@@ -253,6 +254,10 @@ setting reaches them. `lock.tr("Press Enter to unlock")` gives translated text a
 `designs/StringsData.js`, the explorer's in `explorer-strings/`. A design gets its state
 (`passwordText`, `failureMessage`, `now`, `userName` and more) from `DesignBase`; use
 `PasswordField` or `LockInput` for the input and `Avatar { lock: lock }` for the profile picture.
+A design that draws its own field should honour the Password field settings by reading
+`lock.showLayoutBadge`, `lock.showCapsBadge`, `lock.allowPasswordToggle` and `lock.showAuthIcons`
+(declared in `designs/DesignBase.qml`). A new explorer language is a file in `explorer-strings/`
+plus an entry in `ExplorerStrings.js`.
 The designer's Custom QML piece sees the same `lock` object.
 
 To add a design to the plugin itself, copy one of the files in `designs/`, add it to
