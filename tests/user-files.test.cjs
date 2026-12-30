@@ -201,9 +201,15 @@ describe("the doctor", { concurrency: true }, () => {
   const backup = ".local/share/omarchy/lock-explorer-backups/old-copy";
   const manifest = JSON.stringify({ id }, null, 2);
 
+  // plugin: null is a home where Omarchy lists no row for this plugin at all.
   function doctor({ plugin = "enabled", stock = "disabled", status = '{"wakeGraceMs": 1}', plugins = [], files = {} } = {}) {
     const home = setUp(files);
-    home.tool("omarchy", `if [[ "$1 $2" == "plugin list" ]]; then printf '%s\\n' "${id} ${plugin}" "omarchy.lock ${stock}"; fi`);
+    const list = [
+      "ID                               STATE     SOURCE      KINDS              NAME",
+      plugin && `${id} ${plugin}   third-party service,overlay    Lock Screen Explorer`,
+      `omarchy.lock                     ${stock}  first-party service            Lock Screen`,
+    ].filter(Boolean);
+    home.tool("omarchy", `if [[ "$1 $2" == "plugin list" ]]; then printf '%s\\n' ${list.map((row) => `'${row}'`).join(" ")}; fi`);
     home.tool("omarchy-shell", `if [[ $2 == listPlugins ]]; then echo '${JSON.stringify(plugins)}'; else echo '${status}'; fi`);
     return home;
   }
@@ -232,6 +238,17 @@ describe("the doctor", { concurrency: true }, () => {
       assert.ok(fixes(output).some((line) => expected.test(line)), output);
     });
   }
+
+  test("a missing install is told to add the copy the README installs", async () => {
+    const install = fs.readFileSync(path.join(root, "README.md"), "utf8").match(/^omarchy plugin add \S+ --enable$/m);
+    assert.ok(install, "README.md has an omarchy plugin add line");
+    const { status, output } = await doctor({ plugin: null }).run("doctor.sh");
+    assert.equal(status, 1);
+    const lines = output.split("\n");
+    const missing = lines.findIndex((line) => /^ {2}fix {3}the plugin is not installed/.test(line));
+    assert.notEqual(missing, -1, output);
+    assert.equal(lines[missing + 1].trim(), install[0]);
+  });
 
   test("--fix moves only a second copy, with all its files, out of the plugins folder", async () => {
     const other = ".config/omarchy/plugins/other/manifest.json";
