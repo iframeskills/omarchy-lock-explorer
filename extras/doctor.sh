@@ -57,8 +57,10 @@ fi
 
 case "$plugin_state" in
   enabled) ok "the plugin is enabled" ;;
+  # This copy's address, the one README.md installs from. The id keeps the
+  # upstream author's name on purpose: installs and settings are kept by id.
   "") fail "the plugin is not installed where Omarchy looks for it" \
-        "omarchy plugin add https://github.com/SirJul1337/omarchy-lock-explorer.git --enable" ;;
+        "omarchy plugin add https://github.com/iframeskills/omarchy-lock-explorer.git --enable" ;;
   *) fail "the plugin is $plugin_state" "omarchy plugin enable $ID" ;;
 esac
 

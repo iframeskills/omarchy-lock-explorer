@@ -24,8 +24,6 @@ omarchy plugin add https://github.com/iframeskills/omarchy-lock-explorer.git --e
 omarchy-shell lock explore
 ```
 
-`extras/doctor.sh` suggests the upstream address (SirJul1337's repository) when the plugin is missing. Use the address above to get this copy.
-
 Show off the one you ended up with, or one you built, in [Show your lock screen](https://github.com/SirJul1337/omarchy-lock-explorer/discussions/32).
 
 On a new install `omarchy-shell lock explore` opens the side panel, which starts with a short tour:
