@@ -239,8 +239,6 @@ describe("the doctor", { concurrency: true }, () => {
     });
   }
 
-  // A missing install was sent to the upstream plugin this copy is based on,
-  // not to the copy the README installs.
   test("a missing install is told to add the copy the README installs", async () => {
     const install = fs.readFileSync(path.join(root, "README.md"), "utf8").match(/^omarchy plugin add \S+ --enable$/m);
     assert.ok(install, "README.md has an omarchy plugin add line");
